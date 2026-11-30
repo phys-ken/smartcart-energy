@@ -1,0 +1,134 @@
+/* 半オンライン実験（実験台）。測定画面（style.css）に重ねて使う */
+body.labmode #banner{background:#e9eef4;color:#2a3a4c}
+body.labmode #banner b{background:#2a3a4c;color:#fff;border-radius:3px;padding:0 6px;margin-left:4px}
+
+/* 実験台／グラフの切り替え */
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:none}
+.seg button{border:0;background:#fff;min-height:40px;padding:0 18px;font-size:15px;font-weight:700;color:var(--sub)}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:var(--ink);color:#fff}
+body.labmode[data-pane=bench] #vMeas main.meas,
+body.labmode[data-pane=bench] #vMeas main.meas2,
+body.labmode[data-pane=bench] #vMeas .tool{display:none!important}
+body.labmode[data-pane=graph] #vMeas .bench{display:none}
+body.labmode #vMeas .bar>div:nth-child(2){flex:none}
+
+/* 実験台 */
+body.labmode[data-v=meas][data-pane=bench]{overflow:hidden}
+.bench{display:grid;grid-template-columns:184px 1fr;grid-template-rows:1fr 76px;height:calc(100vh - 64px - 26px);height:calc(100dvh - 64px - 26px);min-height:480px}
+.tray{grid-row:1/3;border-right:1px solid var(--line);overflow-y:auto;padding:10px 10px 16px;background:#f7f8fa;-webkit-overflow-scrolling:touch}
+.tray-h{font-size:12px;color:var(--sub);margin:4px 2px 6px} .tray-h small{display:block;font-size:11px}
+.part{touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ghost{position:fixed;z-index:50;transform:translate(-50%,-120%);pointer-events:none;background:#fff;border:2px solid #e8a400;border-radius:8px;padding:8px 12px;font-size:14px;font-weight:700;box-shadow:0 6px 16px rgba(0,0,0,.18);white-space:nowrap}
+.zoomer .hintbtn.on{background:#e8a400;border-color:#e8a400;color:#2a1f00}
+.part{display:flex;align-items:center;width:100%;min-height:44px;margin:0 0 6px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:14px;text-align:left;line-height:1.25}
+.part:active{background:var(--wash)}
+.part.used{background:transparent;color:var(--sub);border-style:dashed}
+.part.clear{margin-top:14px;color:var(--rec);justify-content:center}
+.build{width:100%;min-height:48px;margin:0 0 12px;border:0;border-radius:10px;background:#2a3a4c;color:#fff;font-size:16px;font-weight:700}
+.stage{position:relative;min-width:0;min-height:0}
+#cvBench{width:100%;height:100%;display:block;touch-action:none}
+.ipad{position:absolute;right:12px;top:10px;width:210px;border:6px solid #23262b;border-radius:12px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.12);cursor:pointer}
+.lpcart{display:block;width:100%;font:inherit;font-size:30px;font-weight:700;letter-spacing:.08em;text-align:center;border:1px solid var(--line);border-radius:8px;padding:8px;min-height:52px}
+.ch-empty{padding:14px 18px;font-size:14px;line-height:1.7} .ch-empty ul{margin:6px 0 0;padding-left:1.2em}
+.ipad-h{display:flex;align-items:center;gap:6px;font-size:12px;padding:4px 8px;border-bottom:1px solid var(--line)}
+#cvMini{display:block;width:100%;height:70px}
+.zoomer{position:absolute;left:12px;top:10px;display:flex;gap:6px}
+.zoomer .btn{min-height:44px;min-width:44px;font-size:15px;padding:0 12px}
+.btool{display:flex;align-items:center;gap:12px;padding:0 16px;border-top:1px solid var(--line);background:#fff}
+.btool .recbtn{min-height:56px}
+.btool .btn{min-height:48px;font-size:15px;white-space:nowrap;flex:none}
+.btool .btn.hand{background:#fff7ef;border-color:#e4cdb6}
+.btool .btn.tool-t.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.btool .btn:disabled{opacity:.4}
+/* 測定のあとの一言で「実験台で確かめる」を押したとき、見るボタンを点滅 */
+.btool .nudge{animation:nudge 1s ease-in-out 6;box-shadow:0 0 0 3px #e8a400}
+@keyframes nudge{50%{box-shadow:0 0 0 7px rgba(232,164,0,.35)}}
+@media (prefers-reduced-motion:reduce){.btool .nudge{animation:none}}
+.btool .sep{width:1px;height:40px;background:var(--line)}
+
+.part .pic{width:36px;height:26px;flex:none;margin-right:8px}
+.part.used .pic{opacity:.35}
+.part .cnt{margin-left:auto;padding-left:8px;font-style:normal;font-size:13px;color:var(--sub);font-feature-settings:"tnum"}
+
+/* 実験台の画面のグラフ（見るだけ。押すとグラフの画面へ） */
+.ltabs{display:none}
+.gpanel{display:flex;flex-direction:column;background:#fff;min-width:0;min-height:0}
+.gp-h{display:flex;align-items:center;gap:6px;font-size:13px;padding:3px 6px 3px 10px;border-bottom:1px solid var(--line);min-height:42px;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:none}
+.gp-btn{border:1px solid var(--line);background:#fff;border-radius:8px;min-height:36px;min-width:36px;font-size:13px;padding:0 10px;color:var(--ink)}
+.gp-go{font-weight:700}
+.gp-body{flex:1;display:flex;flex-direction:column;min-height:0;padding:4px 6px 6px;gap:6px}
+.gp-c{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}
+.gp-t{font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;padding-left:2px}
+.gp-t i{width:14px;height:3px;border-radius:2px;display:inline-block}
+.gp-c canvas{flex:1;width:100%;min-height:0;display:block}
+.gpanel.vonly .gp-f{display:none}
+.gpanel.min .gp-body,.gpanel.min .gp-grip{display:none}
+.gp-grip{display:none}
+/* 案A：右に縦並び */
+body[data-lay=side] .bench{grid-template-columns:184px minmax(0,1fr) 340px}
+body[data-lay=side] .tray{grid-row:1/3;grid-column:1}
+body[data-lay=side] .stage{grid-row:1;grid-column:2}
+body[data-lay=side] .gpanel{grid-row:1;grid-column:3;border-left:1px solid var(--line)}
+body[data-lay=side] .btool{grid-row:2;grid-column:2/4}
+body[data-lay=side] #gpMin{display:none}
+/* 案B：下に横並び */
+body[data-lay=bottom] .bench{grid-template-rows:minmax(0,1fr) minmax(0,.62fr) 76px}
+body[data-lay=bottom] .tray{grid-row:1/4;grid-column:1}
+body[data-lay=bottom] .stage{grid-row:1;grid-column:2}
+body[data-lay=bottom] .gpanel{grid-row:2;grid-column:2;border-top:1px solid var(--line)}
+body[data-lay=bottom] .gp-body{flex-direction:row}
+body[data-lay=bottom] .btool{grid-row:3;grid-column:2}
+body[data-lay=bottom] #gpMin{display:none}
+/* 案C：左の列を「道具箱／グラフ」で切り替え（グラフのときは列を広げる） */
+body[data-lay=tab] .bench{grid-template-rows:52px minmax(0,1fr) 76px;grid-template-columns:224px minmax(0,1fr)}
+body[data-lay=tab][data-lt=graph] .bench{grid-template-columns:400px minmax(0,1fr)}
+body[data-lay=tab] .ltabs{display:flex;grid-row:1;grid-column:1;margin:8px 8px 0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+body[data-lay=tab] .ltabs button{flex:1;border:0;background:#fff;font-size:15px;font-weight:700;color:var(--sub)}
+body[data-lay=tab] .ltabs button+button{border-left:1px solid var(--line)}
+body[data-lay=tab] .ltabs button.on{background:var(--ink);color:#fff}
+body[data-lay=tab] .tray,body[data-lay=tab] .gpanel{grid-row:2/4;grid-column:1;border-right:1px solid var(--line)}
+body[data-lay=tab][data-lt=graph] .tray,body[data-lay=tab][data-lt=tray] .gpanel{display:none}
+body[data-lay=tab] .stage{grid-row:1/3;grid-column:2}
+body[data-lay=tab] .btool{grid-row:3;grid-column:2}
+body[data-lay=tab] #gpMin{display:none}
+/* 案D：机の下のあいた所に、iPad の小窓（動かせる・大きさを変えられる・たためる） */
+body[data-lay=float] .gpanel{position:absolute;left:9%;top:36%;width:58%;height:56%;border:6px solid #23262b;border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.16);z-index:2}
+body[data-lay=float] .gpanel.min{height:auto!important;width:300px!important}
+body[data-lay=float] .gp-grip{display:block;position:absolute;right:0;bottom:0;width:28px;height:28px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 55%,#9aa1ab 55%,#9aa1ab 62%,transparent 62%,transparent 72%,#9aa1ab 72%,#9aa1ab 79%,transparent 79%)}
+
+/* 拡大して見る（器具を押したとき） */
+.labpop{width:min(560px,92vw)}
+.topview{width:100%;height:220px;display:block;touch-action:manipulation}
+.pulview{width:100%;height:180px;display:block;background:#fbfbfa;border:1px solid var(--line);border-radius:8px}
+.lprow{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.lprow .btn,.lprow .save{min-height:46px;font-size:15px}
+.lpnote{font-size:13px;color:var(--sub);margin:6px 0}
+.lprange{width:100%;height:44px}
+.lpends{justify-content:space-between;font-size:12px;color:var(--sub);margin-top:0}
+.scale{margin:14px auto 4px;width:240px;background:#1d2b22;color:#9cf0b0;border-radius:8px;padding:12px 18px;text-align:right;font-family:"DSEG7 Classic",ui-monospace,monospace}
+.scale span{font-size:38px;letter-spacing:.04em} .scale small{font-size:16px;margin-left:6px}
+#lpF .spacer{flex:1}
+
+/* 縦向きの iPad：道具箱を下に横並び */
+@media (orientation:portrait){
+  .bench{grid-template-columns:1fr;grid-template-rows:1fr 64px 72px}
+  .tray{grid-row:2;grid-column:1;border-right:0;border-top:1px solid var(--line);display:flex;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;gap:6px;padding:8px}
+  .tray-h{display:none}
+  .part{width:auto;margin:0;flex:none;white-space:nowrap;touch-action:pan-x}
+  .build{width:auto;margin:0;flex:none;padding:0 14px;white-space:nowrap}
+  .part.clear{margin:0}
+  .btool{grid-row:3;gap:8px;padding:0 10px}
+  .btool .btn{padding:0 10px;font-size:14px}
+  .btool .sep{display:none}
+  body.labmode #vMeas .who{display:none}
+  .seg button{padding:0 12px}
+  /* 道具箱／グラフの切り替え（決定した配置）：上に実験台、その下に切り替え、下半分に道具箱かグラフ（グラフは横に 2 つ） */
+  body[data-lay=tab] .bench,body[data-lay=tab][data-lt=graph] .bench{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 52px minmax(0,.85fr) 72px}
+  body[data-lay=tab] .stage{grid-row:1;grid-column:1}
+  body[data-lay=tab] .ltabs{grid-row:2;grid-column:1;margin:6px 10px}
+  body[data-lay=tab] .tray,body[data-lay=tab] .gpanel{grid-row:3;grid-column:1;border-right:0;border-top:1px solid var(--line)}
+  body[data-lay=tab] .tray{flex-wrap:wrap;align-content:flex-start;overflow-x:hidden;overflow-y:auto}
+  body[data-lay=tab] .gp-body{flex-direction:row}
+  body[data-lay=tab] .btool{grid-row:4;grid-column:1;overflow-x:auto}
+}

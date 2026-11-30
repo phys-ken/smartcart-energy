@@ -1,0 +1,859 @@
+'use strict';
+/* エネルギー実験 測定ページ（試作）。カートの代わりに見本データを流す。 */
+const $ = id => document.getElementById(id);
+const RATE = +(new URLSearchParams(location.search).get('rate') || 50);
+// 範囲のつまみの形（比べるため）：track＝グラフの下の帯のつまみ / tab＝グラフの上の札 / grip＝線の上の持ち手
+const HS = new URLSearchParams(location.search).get('hs') || 'track';
+// つまみに数値を出すか（比べるため）：1＝出す / 0＝出さない（白い丸だけ。値は読み取り欄）
+const TV = (new URLSearchParams(location.search).get('tv') || '0') === '1'; // 決定：白い丸だけ（値は読み取り欄）
+const PRINTS = [
+  { no: 1, title: '仕事と運動エネルギー', desc: '手で引いたカートの F–x グラフの面積と ½mv² を比べる', graphs: [['F–x', 'F'], ['v–t', 'v']], ready: true },
+  { no: 2, title: '力学的エネルギー保存則', desc: '斜面を下るカートの最高速度を √(2gh) と比べる', graphs: [['v–t', 'v']], ready: true },
+  { no: 3, title: '系と力学的エネルギー', desc: 'おもりに引かれるカートの最高速度から ΔE を求める', graphs: [['v–t', 'v']], ready: true },
+  { no: 4, title: '摩擦力の仕事', desc: '後輪を止めたカートの F–x と v–t から摩擦力の仕事を求める', graphs: [['F–x', 'F'], ['v–t', 'v']], ready: true },
+  { no: 5, title: '熱と比熱（準備中）', desc: '落としたボールの温度の上がり方（温度センサー）', graphs: [['T–t', 'T']], ready: false },
+];
+const COLORS = { F: '#c2410c', v: '#1e5bc6', x: '#2e7d4f', T: '#7a3fb0' };
+
+/* ---------------- 保存 ---------------- */
+const KEY = 'energy-lab.v1';
+const S = Object.assign({ cls: '', no: '', grp: '', cart: '', trials: {}, seen: {} }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+S.seen = S.seen || {}; // 一度見た案内（プリントをまたいで覚える）
+S.opt = Object.assign({ moveStart: false }, S.opt); // 設定（右上の歯車）
+// 操作ごとの回数（プリントをまたいで数える）。2 回やったら、その操作の案内は出さない
+const learned = op => ((S.seen.ops || {})[op] || 0) >= 2;
+const bump = op => { S.seen.ops = S.seen.ops || {}; S.seen.ops[op] = (S.seen.ops[op] || 0) + 1; save(); };
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+let printNo = 1, cur = -1, connected = false, recording = null;
+
+/* ---------------- 入力のそろえ方 ---------------- */
+const toHalf = s => s.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　/g, ' ');
+function bindInput(el, key, norm) {
+  el.value = S[key];
+  el.addEventListener('input', () => { const v = norm(el.value); if (v !== el.value) el.value = v; S[key] = v.trim(); save(); refreshConnect(); });
+}
+bindInput($('inClass'), 'cls', v => toHalf(v).replace(/\s+/g, '').toUpperCase());
+bindInput($('inNo'), 'no', v => toHalf(v).replace(/\D/g, ''));
+bindInput($('inGroup'), 'grp', v => toHalf(v).replace(/\s+/g, ''));
+bindInput($('inCart'), 'cart', v => { const d = toHalf(v).replace(/\D/g, '').slice(0, 6); return d.length > 3 ? d.slice(0, 3) + '-' + d.slice(3) : d; });
+const cartOk = () => /^\d{3}-\d{3}$/.test(S.cart);
+function refreshConnect() {
+  const b = $('btnConnect');
+  if (connected) { b.disabled = false; $('btnConnectText').textContent = `${S.cart} を切断`; $('connWarn').hidden = true; }
+  else { b.disabled = !cartOk(); $('btnConnectText').textContent = cartOk() ? `${S.cart} に接続` : '接続'; }
+  $('pillHome').innerHTML = connected ? `<span class="dot"></span>${S.cart} ・ ${RATE} Hz` : '<span class="dot off"></span>未接続';
+  $('pillText').textContent = connected ? `${S.cart} ・ ${RATE} Hz` : '未接続';
+  $('pillMeas').querySelector('.dot').className = connected ? 'dot' : 'dot off';
+  const who = [['クラス', S.cls], ['番号', S.no], ['班', S.grp]].filter(([, v]) => v).map(([k, v]) => `${k}<b>${esc(v)}</b>`).join('');
+  $('who').innerHTML = who || '<span style="color:var(--rec)">番号未入力</span>';
+  updateTool();
+  if (typeof mapFX !== 'undefined') redraw(); // 空のグラフの案内（接続の有無）を更新
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ---------------- ホーム ---------------- */
+function buildToc() {
+  $('toc').innerHTML = PRINTS.map(p => `<button class="row" data-no="${p.no}" ${p.ready ? '' : 'disabled'}>
+    <div class="no">No.<b>${p.no}</b></div><div><h3>${p.title}</h3></div>
+    <div class="graphs">${p.graphs.map(([g, k]) => `<span class="gchip" style="color:${COLORS[k]}">${g}</span>`).join('')}</div></button>`).join('')
+    + `<button class="row" disabled style="background:var(--wash)"><div class="no" style="font-size:15px;color:var(--ink);font-weight:700">フリー</div><div><h3>自由に測る</h3></div><div class="graphs"><span class="gchip" style="color:var(--sub)">自由</span></div></button>`;
+  $('toc').querySelectorAll('.row[data-no]').forEach(r => r.onclick = () => openPrint(+r.dataset.no));
+}
+function openPrint(no) {
+  printNo = no; const p = PRINTS[no - 1];
+  document.body.dataset.p = no; // プリントごとの画面の切り替え（CSS）
+  $('mSeries').textContent = `物理基礎　エネルギー　No.${no}`; $('mTitle').textContent = p.title;
+  const list = S.trials[no] || [];
+  cur = list.length ? list.length - 1 : -1;
+  document.body.dataset.v = 'meas'; refreshConnect(); renderTrials(); redraw();
+}
+$('btnBack').onclick = () => { if (recording) return; document.body.dataset.v = 'home'; };
+
+/* ---------------- 接続（見本） ---------------- */
+$('btnConnect').onclick = () => connected ? disconnect('切断しました') : startConnect();
+$('pillMeas').onclick = () => { if (!connected && !recording) { if (cartOk()) startConnect(); else toast('カート番号が入力されていません。'); } };
+function startConnect() { $('chName').textContent = `Smart Cart ${S.cart}`; $('ovChooser').classList.add('show'); }
+$('chCancel').onclick = () => { $('ovChooser').classList.remove('show'); $('connWarn').hidden = false; }; // 見つからずに閉じたとき
+$('btnHelp').onclick = () => popup('使い方',
+  '1. クラス・番号・カート番号を入れて「接続」\n2. プリントを選ぶ\n3. キャリブレーション\n4. 測定開始 → カートを放す → 停止\n5. 「終わり」のバーを動かす\n6. 画像を保存', () => { S.seen = {}; save(); });
+$('chItem').onclick = () => {
+  $('ovChooser').classList.remove('show');
+  connected = true; refreshConnect();
+  $('bigNo').textContent = S.cart; $('stepMove').className = 'step wait'; $('stepMove').querySelector('b').textContent = '2';
+  $('liveText').textContent = ''; $('meterBar').style.left = '39%';
+  $('ovCheck').classList.add('show');
+};
+$('btnWrong').onclick = () => { $('ovCheck').classList.remove('show'); disconnect('切断しました'); };
+$('btnShake').onclick = () => { // カートを手で動かしたつもり
+  let k = 0; const t = setInterval(() => {
+    $('meterBar').style.left = (39 + 30 * Math.sin(k / 3)) + '%';
+    if (++k > 22) {
+      clearInterval(t); $('meterBar').style.left = '39%';
+      $('stepMove').className = 'step'; $('stepMove').querySelector('b').textContent = '✓';
+      $('liveText').textContent = 'カートの動きを確認しました。';
+      setTimeout(() => $('ovCheck').classList.remove('show'), 900);
+    }
+  }, 40);
+};
+function disconnect(msg) { connected = false; zeroedAt = null; zeroSkipped = false; window.LAB && LAB.zero(false); refreshConnect(); if (msg) toast(msg); }
+
+/* ---------------- 力のゼロ合わせ（接続ごとに 1 回。記録開始時には力を 0 にしない） ---------------- */
+let zeroedAt = null, zeroSkipped = false;
+function updateZero() {
+  const p2 = n => String(n).padStart(2, '0');
+  $('zeroNote').textContent = zeroedAt ? '✓' : '';
+  $('btnZero').classList.toggle('done', !!zeroedAt);
+  $('btnZero').disabled = !connected || !!recording;
+}
+// キャリブレーション：確認のポップアップ → 「キャリブレーション実行」（本番：その時の力を 0.3 秒平均して差し引く）
+function calibrate(after) {
+  popup('キャリブレーション', '力センサーに何もついていないことを確認してください。\nスマートカートを平らな面に置いてください。', () => {
+    zeroedAt = new Date(); window.LAB && LAB.zero(true); updateZero(); toast('力センサーのキャリブレーションを実施しました。'); after && after();
+  }, { ok: 'キャリブレーションを実施する', alt: ['キャンセル', () => {}] });
+}
+$('btnZero').onclick = () => calibrate();
+
+/* ---------------- 見本データ（手で引いたカート） ---------------- */
+const usesForce = () => printNo === 1 || printNo === 4; // 力センサーを使うプリント
+const vOnly = () => printNo === 2 || printNo === 3;    // v–t だけの画面
+// No.2 の形：斜面（約 10°）の上で支える → 放す → 下の印で手で受け止める。k 回目ほど高い所から放す（見本）
+function simulateSlope(k) {
+  const g = 9.8, th = 10 * Math.PI / 180, m = 0.251, fr = 0.008 + Math.random() * 0.006, dt = 1 / RATE;
+  const h = [0.10, 0.15, 0.20, 0.25, 0.30][(k - 1) % 5] + (Math.random() - 0.5) * 0.004, d = h / Math.sin(th);
+  const tRel = 0.4 + Math.random() * 0.4, a = g * Math.sin(th) - fr / m;
+  let x = 0, v = 0, phase = 'hold', tStop = 0; const T = [], X = [], F = [], V = [];
+  for (let t = 0; t <= 3.0; t += dt) {
+    if (phase === 'hold' && t >= tRel) phase = 'down';
+    if (phase === 'down') { v += a * dt; x += v * dt; if (x >= d) phase = 'catch'; }
+    else if (phase === 'catch') { v = Math.max(0, v - 18 * dt); x += v * dt; if (v === 0) { phase = 'stop'; tStop = t; } }
+    else if (phase === 'stop' && t - tStop > 0.3) break;
+    T.push(+t.toFixed(4)); X.push(x); F.push(0); V.push(Math.max(0, v + (Math.random() - 0.5) * 0.006));
+  }
+  return { T, X, F, V };
+}
+// No.4 の形：後輪を止めたカート（動摩擦力 f≒1 N）をおもりで引く → x＝h で床に着く（F＝0）→ すべって止まる
+// 実際にありそうな乱れを入れる：摩擦のゆらぎ（よれ・汚れ・横ぶれ）、引かれている間は摩擦が少し違う、
+// 床でおもりがはねて糸が一瞬張る、止まる直前の速さのぎざぎざ
+// h：おもりの高さ（1 回目は全員 0.50 m、確かめる 2 回目は班員ごとに 0.30〜0.45 m）
+function simulateFriction(h = 0.50) {
+  const m = 0.652, M = 0.200, g = 9.8, dt = 1 / RATE, f0 = 0.95 + Math.random() * 0.12;
+  const fPull = f0 * (1.03 + Math.random() * 0.05); // 引かれている間は糸がやや斜めで垂直抗力が変わる
+  const tHold = 0.4 + Math.random() * 0.5, sw = 0.02 + Math.random() * 0.02, ph = Math.random() * 6;
+  let x = 0, v = 0, phase = 'hold', tRel = 0, tFloor = 0, tStop = 0; const T = [], X = [], F = [], V = [];
+  const nz = s => s * (Math.random() - 0.5);
+  const fric = (base, x) => base * (1 + 0.12 * Math.sin(17 * x + ph) + 0.06 * Math.sin(41 * x)) + nz(0.08); // 位置によってゆらぐ
+  for (let t = 0; t <= 3.2; t += dt) {
+    let fs;
+    if (phase === 'hold') { fs = M * g + sw * Math.sin(2 * Math.PI * 1.1 * t) + nz(0.01); if (t >= tHold) { phase = 'pull'; tRel = t; } }
+    if (phase === 'pull') {
+      const a = (M * g - fric(fPull, x)) / (m + M);
+      fs = M * (g - a) + 0.1 * Math.exp(-(t - tRel) / 0.08) * Math.cos(2 * Math.PI * 9 * (t - tRel)) + nz(0.05);
+      v = Math.max(0, v + a * dt); x += v * dt; if (x >= h) { phase = 'slide'; tFloor = t; }
+    } else if (phase === 'slide') {
+      const tb = t - tFloor; // 床ではねて糸が一瞬張る（0.10〜0.16 s 後）
+      const bounce = tb > 0.10 && tb < 0.16 ? 0.35 * Math.sin(Math.PI * (tb - 0.10) / 0.06) : 0;
+      fs = Math.abs(nz(0.01)) + Math.max(0, bounce);
+      v = Math.max(0, v + (bounce * 0.6 - fric(f0, x)) / m * dt); x += v * dt;
+      if (v === 0) { phase = 'stop'; tStop = t; }
+    } else if (phase === 'stop') { fs = Math.abs(nz(0.01)); if (t - tStop > 0.4) break; }
+    const vNoise = v < 0.15 && v > 0 ? nz(0.03) : nz(0.008); // 遅いと読みが粗い
+    T.push(+t.toFixed(4)); X.push(x); F.push(fs); V.push(Math.max(0, v + vNoise));
+  }
+  return { T, X, F, V };
+}
+// No.1 の本物の形：手で支える（F＝Mg、x＝0）→ 放す（F≒M(g−a)）→ おもりが床に着く（F＝0）→ 惰性で進む → 手で受け止める
+function simulatePull() {
+  const m = 0.652, M = 0.200, g = 9.8, h = 0.50, dt = 1 / RATE, fr = 0.02 + Math.random() * 0.02;
+  const tHold = 0.4 + Math.random() * 0.6, xCatch = 0.85 + Math.random() * 0.15, sw = 0.02 + Math.random() * 0.03;
+  let x = 0, v = 0, phase = 'hold', tRel = 0, tCatch = 0; const T = [], X = [], F = [], V = [];
+  const nz = s => s * (Math.random() - 0.5);
+  for (let t = 0; t <= 3.0; t += dt) {
+    let f;
+    if (phase === 'hold') { f = M * g + sw * Math.sin(2 * Math.PI * 1.1 * t) + nz(0.01); if (t >= tHold) { phase = 'pull'; tRel = t; } }
+    if (phase === 'pull') {
+      const a = (M * g - fr) / (m + M);
+      f = M * (g - a) + 0.12 * Math.exp(-(t - tRel) / 0.08) * Math.cos(2 * Math.PI * 9 * (t - tRel)) + nz(0.02);
+      v += a * dt; x += v * dt;
+      if (x >= h) phase = 'coast';
+    } else if (phase === 'coast') {
+      f = Math.abs(nz(0.008)); v = Math.max(0, v - fr / m * dt); x += v * dt;
+      if (x >= xCatch) { phase = 'catch'; tCatch = t; }
+    } else if (phase === 'catch') {
+      f = Math.abs(nz(0.008)); v = Math.max(0, v - 12 * dt); x += v * dt;
+      if (v === 0 && t - tCatch > 0.35) break;
+    }
+    T.push(+t.toFixed(4)); X.push(x); F.push(f); V.push(Math.max(0, v + nz(0.006)));
+  }
+  return { T, X, F, V };
+}
+
+/* ---------------- 記録 ---------------- */
+$('btnRec').onclick = () => {
+  if (recording) return stopRec();
+  if (!connected) { if (cartOk()) startConnect(); else toast('カート番号が入力されていません。'); return; }
+  if (usesForce() && !zeroedAt && !zeroSkipped) { // 力センサーを使うプリントで、接続してから一度もキャリブレーションしていないときだけ聞く
+    return popup('キャリブレーション', '力センサーのキャリブレーションが実施されていません。', () => calibrate(),
+      { ok: 'キャリブレーションを実施する', alt: ['このまま測定する', () => { zeroSkipped = true; startRec(); }] });
+  }
+  startRec();
+};
+function startRec() {
+  const nextNo = ((S.seq && S.seq[printNo]) || 0) + 1;
+  // 半オンライン実験（lab.js があるとき）：実験台のカートから、その場で測定値を受け取る
+  if (window.LAB) {
+    S.seq = S.seq || {}; S.seq[printNo] = nextNo;
+    const tr = { no: nextNo, at: new Date().toISOString(), rate: RATE, T: [], X: [], F: [], V: [], sel: null, pick: null };
+    (S.trials[printNo] = S.trials[printNo] || []).push(tr); cur = S.trials[printNo].length - 1;
+    recording = 'lab';
+    LAB.begin(tr, () => { redraw(); updateTool(); });
+    $('btnRec').classList.add('on'); renderTrials(); updateTool();
+    return;
+  }
+  // 見本：No.4 は奇数回を h₁＝0.50 m（f を求める回）、偶数回を h₂＝0.35 m（予測を確かめる回）にする
+  const full = printNo === 2 ? simulateSlope(nextNo) : printNo === 4 ? simulateFriction(nextNo % 2 ? 0.50 : 0.35) : simulatePull();
+  // 測定の番号は削除してもつけ直さない（画像・QR の「何回目」とずらさない）
+  S.seq = S.seq || {}; const no = (S.seq[printNo] || 0) + 1; S.seq[printNo] = no;
+  const tr = { no, at: new Date().toISOString(), rate: RATE, T: [], X: [], F: [], V: [], sel: null, pick: null };
+  (S.trials[printNo] = S.trials[printNo] || []).push(tr); cur = S.trials[printNo].length - 1;
+  let i = 0;
+  recording = setInterval(() => {
+    for (let k = 0; k < 2 && i < full.T.length; k++, i++) { tr.T.push(full.T[i]); tr.X.push(full.X[i]); tr.F.push(full.F[i]); tr.V.push(full.V[i]); }
+    redraw(); updateTool(); // 経過時間を更新
+    if (i >= full.T.length) stopRec();
+  }, 2000 / RATE);
+  $('btnRec').classList.add('on'); renderTrials(); updateTool();
+};
+function stopRec() {
+  if (window.LAB && recording === 'lab') LAB.end();
+  clearInterval(recording); recording = null; $('btnRec').classList.remove('on');
+  // 「始め」は左端、「終わり」はそのすぐ隣から始める。生徒が「終わり」を引っぱって範囲を決める
+  const t = trial(); if (t && !t.sel && t.X.length > 2) { t.sel = [0, 1]; t.decided = false; }
+  if (t) for (const k of ['X', 'F', 'V']) t[k] = t[k].map(v => +v.toFixed(4)); // 保存するデータは小数 4 桁に丸める（1 回約 4 KB）
+  save(); renderTrials(); updateTool(); redraw();
+  const n = (S.trials[printNo] || []).length;
+  if (n === 1 && !S.seen.rec1) {
+    popup('1 回目の測定', 'もう一度測定しても、このデータは消えません。', () => { S.seen.rec1 = true; save(); });
+  } else if (n === 2 && !S.seen.coachTrials) {
+    coach($('trials'), '測定の切り替え', 'ここで 1 回目・2 回目を切り替えます。画像にする回を選んでから保存します。', () => { S.seen.coachTrials = true; save(); });
+  }
+}
+
+/* ---------------- 自作のポップアップと注目（コーチマーク） ---------------- */
+// popup(題, 本文, OK のとき, { ok: 'ボタン名', alt: ['もう一つのボタン名', 押したとき] })
+function popup(title, body, done, opt = {}) {
+  const ov = $('ovPop'); $('popTitle').textContent = title; $('popBody').textContent = body;
+  $('popOk').textContent = opt.ok || 'わかりました';
+  $('popOk').classList.toggle('danger', !!opt.danger); // 削除など、元に戻せない操作は赤
+  const alt = $('popAlt'); alt.hidden = !opt.alt;
+  if (opt.alt) { alt.textContent = opt.alt[0]; alt.onclick = () => { ov.classList.remove('show'); opt.alt[1](); }; }
+  ov.classList.add('show'); (opt.danger ? alt : $('popOk')).focus(); // 元に戻せない操作では「キャンセル」を選んだ状態で開く
+  $('popOk').onclick = () => { ov.classList.remove('show'); done && done(); };
+}
+function coach(target, title, body, done) {
+  $('coachTitle').textContent = title; $('coachBody').textContent = body;
+  $('coach').classList.add('show');
+  requestAnimationFrame(() => placeCoach(target, done));
+}
+function placeCoach(target, done) {
+  $('toast').classList.remove('show');
+  const de = document.documentElement, r = target.getBoundingClientRect(), pad = 8, card = $('coachCard');
+  const W = Math.max(innerWidth, de.scrollWidth), H = Math.max(innerHeight, de.scrollHeight);
+  const x = r.left - pad, y = r.top - pad, w = r.width + pad * 2, h = r.height + pad * 2;
+  // 画面全体を暗くし、注目させる所だけ穴をあける（SVG の evenodd）
+  $('coachHole').innerHTML = `<svg width="${W}" height="${H}" style="position:fixed;inset:0"><path fill="rgba(22,25,29,.62)" fill-rule="evenodd"
+    d="M0 0H${W}V${H}H0Z M${x + 12} ${y}H${x + w - 12}Q${x + w} ${y} ${x + w} ${y + 12}V${y + h - 12}Q${x + w} ${y + h} ${x + w - 12} ${y + h}H${x + 12}Q${x} ${y + h} ${x} ${y + h - 12}V${y + 12}Q${x} ${y} ${x + 12} ${y}Z"/>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="none" stroke="#fff" stroke-width="3"/></svg>`;
+  const cw = 380, arrow = card.querySelector('.coach-arrow'); card.style.width = cw + 'px'; arrow.style.display = '';
+  card.style.left = Math.max(12, Math.min(innerWidth - cw - 12, r.left)) + 'px'; card.style.top = ''; card.style.bottom = (innerHeight - r.top + pad + 14) + 'px';
+  // 上に入りきらない（縦に長い所・画面の上の端の所）ときは、右か下に出す（半オンライン実験の道具箱・実験台）
+  if (r.top < 220) {
+    arrow.style.display = 'none'; card.style.bottom = '';
+    if (innerWidth - r.right > cw + 30) { card.style.left = (r.right + pad + 14) + 'px'; card.style.top = Math.max(12, Math.min(innerHeight - 240, r.top + 40)) + 'px'; }
+    else card.style.top = Math.min(innerHeight - 240, r.bottom + pad + 14) + 'px';
+  }
+  $('coachOk').focus();
+  $('coachOk').onclick = () => { $('coach').classList.remove('show'); done && done(); };
+}
+function updateTool() {
+  updateZero();
+  const tr = trial();
+  const tr0 = trial();
+  $('recTitle').textContent = recording ? '停止' : '測定開始';
+  $('recStatus').textContent = '';
+  const ready = vOnly() ? !recording && (S.trials[printNo] || []).length > 0 : !recording && tr && tr.sel && tr.decided !== false;
+  $('btnSave').disabled = !ready;
+  $('btnBack').disabled = !!recording;
+}
+const trial = () => (S.trials[printNo] || [])[cur];
+function renderTrials() {
+  const list = S.trials[printNo] || [];
+  $('trialBox').style.display = list.length ? '' : 'none'; $('trialSep').style.display = list.length ? '' : 'none'; // 記録がないときは出さない
+  // ブラウザのタブのような札。選んでいる回の札にだけ「×」（iPad の Safari と同じ。幅を取りすぎない）
+  $('trials').innerHTML = list.map((t, i) => {
+    const on = i === cur, n = noOf(t, i);
+    return `<div class="trial ${on ? 'on' : ''}"><button class="tabsel" data-i="${i}" ${recording ? 'disabled' : ''}>${n} 回目</button>`
+      + (on && !recording ? `<button class="tabx" data-del="${i}" aria-label="${n} 回目の測定を削除">×</button>` : '') + '</div>';
+  }).join('');
+  $('trials').querySelectorAll('.tabsel').forEach(b => b.onclick = () => { cur = +b.dataset.i; renderTrials(); updateTool(); redraw(); });
+  $('trials').querySelectorAll('.tabx').forEach(b => b.onclick = () => deleteTrial(+b.dataset.del));
+  const on = $('trials').querySelector('.trial.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // 入りきらないときは選んだ回が見えるように
+}
+const noOf = (t, i) => t.no || i + 1;
+// 削除（確認のダイアログあり。元に戻せない）
+function deleteTrial(i) {
+  const list = S.trials[printNo] || [], t = list[i]; if (!t) return;
+  popup('測定の削除', `${noOf(t, i)} 回目の測定を削除します。\n削除したデータは元に戻せません。`, () => {
+    list.splice(i, 1); cur = list.length - 1; save(); renderTrials(); updateTool(); redraw();
+  }, { ok: '削除する', alt: ['キャンセル', () => {}], danger: true });
+}
+
+/* ---------------- グラフ ---------------- */
+// No.1 の目盛り：支えている間の Mg（約 1.96 N）が入るよう F は 0〜2.4 N（はみ出したら 2 倍）
+const BASE = { fx: { x0: -0.03, x1: 1.2, dx: 0.1, y0: 0, y1: 2.4, dy: 0.4, xl: 'x〔m〕', yl: 'F〔N〕' }, vt: { x0: 0, x1: 3.0, dx: 0.5, y0: 0, y1: 2.0, dy: 0.4, xl: 't〔s〕', yl: 'v〔m/s〕' } };
+function axes(base, xs, ys) { // はみ出したら上限を 2 倍（刻みは同じ）
+  const a = { ...base };
+  let mx = 0, my = 0, nx = 0, ny = 0; // 点が多いので Math.max(...xs) は使わない（引数の数の上限）
+  for (const v of xs) { if (v > mx) mx = v; if (v < nx) nx = v; }
+  for (const v of ys) { if (v > my) my = v; if (v < ny) ny = v; }
+  while (mx > a.x1) a.x1 *= 2; while (my > a.y1) a.y1 *= 2;
+  if (a.x1 / a.dx > 12) a.dx *= 2; if (a.y1 / a.dy > 10) a.dy *= 2;
+  // 負の値（カートの向きが逆、キャリブレーションのずれ、ぶつかったとき等）が目に見えて出るときは、軸を負の側へ広げる
+  if (nx < -0.1 * a.x1) a.x0 = -Math.ceil(-nx / a.dx - 1e-9) * a.dx;
+  if (ny < -0.1 * a.y1) a.y0 = -Math.ceil(-ny / a.dy - 1e-9) * a.dy;
+  return a;
+}
+function drawChart(ctx, box, xs, ys, o) {
+  const hs = o.handles ? HS : '';
+  const s = o.scale || 1, L = box.x + 52 * s, R = box.x + box.w - 12 * s;
+  const T = box.y + (hs === 'tab' ? 64 : 26) * s, B = box.y + box.h - (hs === 'track' ? 98 : 36) * s; // つまみの帯の分だけ余白を取る
+  const X = q => L + (q - o.x0) / (o.x1 - o.x0) * (R - L), Y = q => B - (q - o.y0) / (o.y1 - o.y0) * (B - T);
+  const g = ctx; g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+  // 方眼（細線 5 本ごとに太線）
+  const n5x = Math.round((o.x1 - o.x0) / o.dx * 5), n5y = Math.round((o.y1 - o.y0) / o.dy * 5);
+  // 横軸の方眼は 0 を基準にそろえる（x0 を少し負にして、x＝0 の縦の線が縦軸に重ならないようにしている）
+  // noGrid：重ね描きの 2 本目以降は方眼を描かない
+  if (!o.noGrid) for (let k = Math.ceil(o.x0 / (o.dx / 5) - 1e-9); k * o.dx / 5 <= o.x1 + 1e-9; k++) { const q = X(k * o.dx / 5); g.strokeStyle = k % 5 ? o.g1 : o.g5; g.lineWidth = k % 5 ? 1 : 1.3 * s; g.beginPath(); g.moveTo(q, T); g.lineTo(q, B); g.stroke(); }
+  if (!o.noGrid) for (let k = 0; k <= n5y; k++) { const q = Y(o.y0 + k * o.dy / 5); g.strokeStyle = k % 5 ? o.g1 : o.g5; g.lineWidth = k % 5 ? 1 : 1.3 * s; g.beginPath(); g.moveTo(L, q); g.lineTo(R, q); g.stroke(); }
+  // 選んだ範囲
+  if (o.sel) {
+    const [i0, i1] = o.sel, xa = X(xs[i0]), xb = X(xs[i1]);
+    g.fillStyle = o.band; g.fillRect(xa, T, xb - xa, B - T);
+    if (o.selFill) { g.fillStyle = o.selFill; g.beginPath(); g.moveTo(X(xs[i0]), Y(0)); for (let i = i0; i <= i1; i++) g.lineTo(X(xs[i]), Y(ys[i])); g.lineTo(X(xs[i1]), Y(0)); g.closePath(); g.fill(); }
+    g.strokeStyle = o.ink;
+    if (o.endOnly) { // 始めは 0 に固定なので、終わりの線だけ引く
+      g.lineWidth = (o.endSolid ? 2.4 : 1.6) * s; g.setLineDash(o.endSolid ? [] : [5 * s, 4 * s]);
+      g.beginPath(); g.moveTo(xb, T); g.lineTo(xb, B); g.stroke();
+    } else {
+      g.lineWidth = 1.6 * s; g.setLineDash([5 * s, 4 * s]);
+      for (const xx of [xa, xb]) { g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, B); g.stroke(); }
+    }
+    g.setLineDash([]);
+    if (o.handles && hs === 'grip') { // つかめるバー：太い縦線＋線の真ん中に横長の持ち手（◀ ▶ を横に並べる＝左右に動かす）
+      const ym = (T + B) / 2, both = !o.lockStart, close = both && Math.abs(xb - xa) < 60;
+      [[xa, '始め', -1], [xb, '終わり', 1]].filter(([, lab]) => lab === '終わり' || both).forEach(([xx, lab, side]) => {
+        g.strokeStyle = o.ink; g.lineWidth = 3; g.beginPath(); g.moveTo(xx, T); g.lineTo(xx, B); g.stroke();
+        const gx = xx + (close ? side * 30 : 0); // 2 本が近いときだけ持ち手を外へずらす
+        const w = 56, h = 34;
+        g.fillStyle = o.ink; rr(g, gx - w / 2, ym - h / 2, w, h, h / 2); g.fill();
+        g.fillStyle = '#fff'; // 左右の三角
+        g.beginPath(); g.moveTo(gx - 19, ym); g.lineTo(gx - 8, ym - 8); g.lineTo(gx - 8, ym + 8); g.closePath(); g.fill();
+        g.beginPath(); g.moveTo(gx + 19, ym); g.lineTo(gx + 8, ym - 8); g.lineTo(gx + 8, ym + 8); g.closePath(); g.fill();
+        // 名前は持ち手の真上に、白い背景つきで（線や方眼と重ならない）
+        g.font = '700 14px "BIZ UDPGothic","Hiragino Sans",sans-serif';
+        const tw = g.measureText(lab).width;
+        g.fillStyle = '#fff'; g.strokeStyle = o.ink; g.lineWidth = 1.2; rr(g, gx - tw / 2 - 8, ym - h / 2 - 30, tw + 16, 24, 6); g.fill(); g.stroke();
+        g.fillStyle = o.ink; g.textAlign = 'center'; g.fillText(lab, gx, ym - h / 2 - 13); g.textAlign = 'left';
+      });
+    }
+  }
+  // 目盛り
+  const fs = 12.5 * s; g.font = `${fs}px "BIZ UDPGothic","Hiragino Sans",sans-serif`; g.fillStyle = o.tc;
+  g.textAlign = 'center'; for (let k = Math.ceil(o.x0 / o.dx - 1e-9); k * o.dx <= o.x1 + 1e-9; k++) g.fillText(+(k * o.dx).toFixed(2), X(k * o.dx), B + 17 * s);
+  g.textAlign = 'right'; for (let q = o.y0; q <= o.y1 + 1e-9; q += o.dy) g.fillText(+q.toFixed(2), L - 7 * s, Y(q) + 4.5 * s);
+  g.fillStyle = o.ink; g.font = `${fs * 1.05}px "BIZ UDPGothic","Hiragino Sans",sans-serif`;
+  g.textAlign = 'right'; g.fillText(o.xl, R, B + 33 * s); g.textAlign = 'left'; g.fillText(o.yl, L + 6 * s, T - 9 * s);
+  g.strokeStyle = o.ink; g.lineWidth = 1.4 * s; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(R, Y(0)); g.moveTo(L, T); g.lineTo(L, B); g.stroke();
+  // 線
+  if (xs.length) {
+    g.save(); g.beginPath(); g.rect(L, T - 2, R - L, B - T + 4); g.clip();
+    g.strokeStyle = o.color; g.lineWidth = (o.lw || 2.2) * (o.scale ? 1 : 1); g.beginPath();
+    xs.forEach((q, i) => i ? g.lineTo(X(q), Y(ys[i])) : g.moveTo(X(q), Y(ys[i]))); g.stroke();
+    if (o.dots && xs.length < 260) { g.fillStyle = o.color; xs.forEach((q, i) => { g.beginPath(); g.arc(X(q), Y(ys[i]), 1.8, 0, 7); g.fill(); }); }
+    g.restore();
+  }
+  // 範囲のつまみ（track / tab）：グラフの中には細い線だけを引き、つまみはグラフの外に置く（データを隠さない）
+  if (o.handles && o.sel && (hs === 'track' || hs === 'tab')) {
+    const xb = X(xs[o.sel[1]]), x0p = X(Math.max(o.x0, 0)), val = `${xs[o.sel[1]].toFixed(2)} m`;
+    g.font = `700 15px "BIZ UDPGothic","Hiragino Sans",sans-serif`;
+    const tw = TV ? Math.max(64, g.measureText(val).width + 26) : 30, th = TV ? 32 : 30;
+    const cx = Math.min(Math.max(xb, L + tw / 2), R - tw / 2) ; // 端ではつまみが外にはみ出さないよう寄せる
+    const ty = hs === 'track' ? B + 58 * s : T - 38 * s; // 帯の中心の高さ
+    // 帯：0 から終わりまでを F の色で塗る（範囲が 0 から始まることを示す）
+    g.fillStyle = '#e3e7ec'; rr(g, x0p, ty - 3, R - x0p, 6, 3); g.fill();
+    g.fillStyle = o.color; rr(g, x0p, ty - 3, Math.max(0, xb - x0p), 6, 3); g.fill();
+    // 終わりの線：グラフの中は細く、帯までつなげる
+    g.strokeStyle = o.ink; g.lineWidth = 2; g.setLineDash([]);
+    g.beginPath(); g.moveTo(xb, T); g.lineTo(xb, B); g.stroke();
+    g.lineWidth = 1.5; g.setLineDash([3, 3]); g.beginPath();
+    if (hs === 'track') { g.moveTo(xb, B + 40 * s); g.lineTo(xb, ty - th / 2); } else { g.moveTo(xb, ty + th / 2); g.lineTo(xb, T); } // 目盛りの数字の上は通らない
+    g.stroke(); g.setLineDash([]);
+    if (TV) { // つまみ：白地に黒の縁、中に終わりの x の値、左右に小さな三角
+      g.fillStyle = '#fff'; g.strokeStyle = o.ink; g.lineWidth = 2; rr(g, cx - tw / 2, ty - th / 2, tw, th, th / 2); g.fill(); g.stroke();
+      g.fillStyle = o.ink; g.textAlign = 'center'; g.fillText(val, cx, ty + 5.5); g.textAlign = 'left';
+      // 三角はつまみの縁から離して置く（縁に食い込ませない）
+      g.beginPath(); g.moveTo(cx - tw / 2 - 15, ty); g.lineTo(cx - tw / 2 - 7, ty - 6); g.lineTo(cx - tw / 2 - 7, ty + 6); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(cx + tw / 2 + 15, ty); g.lineTo(cx + tw / 2 + 7, ty - 6); g.lineTo(cx + tw / 2 + 7, ty + 6); g.closePath(); g.fill();
+    } else { // iPad の標準のスライダーと同じ、影のついた白い丸
+      g.save(); g.shadowColor = 'rgba(0,0,0,.28)'; g.shadowBlur = 6; g.shadowOffsetY = 2;
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(xb, ty, 15, 0, 7); g.fill(); g.restore();
+      g.strokeStyle = 'rgba(22,25,29,.25)'; g.lineWidth = 1; g.beginPath(); g.arc(xb, ty, 15, 0, 7); g.stroke();
+    }
+    // 帯の左端の名前
+    g.font = `13px "BIZ UDPGothic","Hiragino Sans",sans-serif`; g.fillStyle = o.tc; g.textAlign = 'right'; g.fillText('終わり', L - 7, ty + 4.5); g.textAlign = 'left';
+  }
+  if (o.mark != null && xs.length) {
+    const i = o.mark, px = X(xs[i]), py = Y(ys[i]);
+    g.strokeStyle = o.ink; g.lineWidth = 2 * s; g.beginPath(); g.arc(px, py, 7 * s, 0, 7); g.stroke();
+    g.fillStyle = o.ink; g.font = `700 ${fs * 1.1}px "BIZ UDPGothic","Hiragino Sans",sans-serif`;
+    const lw = g.measureText(o.markLabel).width, left = px + 11 * s + lw <= R;
+    g.textAlign = left ? 'left' : 'right';
+    g.fillText(o.markLabel, left ? px + 11 * s : Math.min(px - 11 * s, R), py - 14 * s);
+  }
+  g.restore();
+  return { X, Y, L, R, T, B, ix: px => o.x0 + (px - L) / (R - L) * (o.x1 - o.x0), iy: py => o.y0 + (B - py) / (B - T) * (o.y1 - o.y0) };
+}
+function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+const SCREEN = { g1: '#e8ecf1', g5: '#d3d9e1', tc: '#5e6670', ink: '#16191d' };
+const PRINT = { g1: '#e6e6e6', g5: '#bdbdbd', tc: '#444', ink: '#111' };
+
+function fitCanvas(cv) {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
+  return { g, w: r.width, h: r.height };
+}
+let mapFX = null, mapVT = null;
+function vChoice(tr) { // 表示する v：選んだ点があればそれ、なければ範囲の時間内の最大
+  if (!tr || !tr.T.length) return null;
+  if (tr.pick != null) return { i: tr.pick, how: 'pick' };
+  if (!spanOk(tr)) return null; // まだ範囲を広げていない
+  let b = tr.sel[0]; for (let i = tr.sel[0]; i <= tr.sel[1]; i++) if (tr.V[i] > tr.V[b]) b = i;
+  return { i: b, how: 'max' };
+}
+// 範囲が位置で 2 cm 以上あれば「範囲を決めた」とみなす（支えている間の点はすべて x＝0 なので、点の数では数えない）
+function spanOk(tr) { return !!(tr && tr.sel && tr.X[tr.sel[1]] - tr.X[tr.sel[0]] >= 0.02); }
+function areaOf(tr) { if (!spanOk(tr)) return null; let W = 0; for (let i = tr.sel[0]; i < tr.sel[1]; i++) W += (tr.F[i] + tr.F[i + 1]) / 2 * (tr.X[i + 1] - tr.X[i]); return W; }
+/* ---------- No.2：v–t を全回重ね、選んだ回を太線。右に h₁・h₂ の入力と一覧 ---------- */
+const BASE2 = { x0: 0, x1: 3.0, dx: 0.5, y0: 0, y1: 3.0, dy: 0.5, xl: 't〔s〕', yl: 'v〔m/s〕' };
+// 読む点：押して選んだ点があればそれ、なければ記録全体の最大
+const vmaxOf = t => { if (t.pick != null) return t.pick; let b = 0; t.V.forEach((v, i) => { if (v > t.V[b]) b = i; }); return b; };
+const fmtH = v => (v == null || v === '' || isNaN(v)) ? '—' : (+v).toFixed(3);
+function redraw2() {
+  const list = S.trials[printNo] || [], tr = list[cur];
+  const a = fitCanvas($('cvV2')), ax = { ...BASE2 };
+  // ほかの回：灰色の細線（比べるため）
+  let map = null;
+  list.forEach((t, i) => { if (i !== cur) map = drawChart(a.g, { x: 0, y: 0, w: a.w, h: a.h }, t.T, t.V, { ...SCREEN, ...ax, color: '#b8c0ca', lw: 1.4, noGrid: map != null }); });
+  if (tr && tr.T.length) {
+    const im = vmaxOf(tr);
+    map = drawChart(a.g, { x: 0, y: 0, w: a.w, h: a.h }, tr.T, tr.V, { ...SCREEN, ...ax, color: COLORS.v, lw: 2.6, noGrid: map != null, mark: recording ? null : im, markLabel: `${tr.pick != null ? '' : '最大 '}${tr.V[im].toFixed(2)} m/s` });
+  } else if (!map) map = drawChart(a.g, { x: 0, y: 0, w: a.w, h: a.h }, [], [], { ...SCREEN, ...ax, color: COLORS.v });
+  map2 = map;
+  // 押して選んだ点のとき：見出しに時刻、「最大に戻す」を出す
+  const picked = tr && tr.pick != null;
+  $('r2vLab').textContent = picked ? `v（t ＝ ${tr.T[tr.pick].toFixed(2)} s）` : 'v 最大（v–t）'; // No.2 は v–t だけなので短く
+  $('r2Unpick').hidden = !picked;
+  // 右の欄
+  const no = tr ? noOf(tr, cur) : null;
+  $('r2Title').textContent = tr ? `${no} 回目` : '—';
+  $('inH1').disabled = !tr || !!recording; if (document.activeElement !== $('inH1')) $('inH1').value = tr && tr.h1 != null ? tr.h1 : '';
+  if (document.activeElement !== $('inH2')) $('inH2').value = S.h2 != null ? S.h2 : '';
+  $('r2v').textContent = tr && tr.T.length && !recording ? tr.V[vmaxOf(tr)].toFixed(2) : '—';
+  $('t2body').innerHTML = list.map((t, i) => `<tr class="${i === cur ? 'on' : ''}"><td>${noOf(t, i)}</td><td class="honly ${t.h1 == null || t.h1 === '' ? 'miss' : ''}">${fmtH(t.h1)}</td><td>${t.T.length ? t.V[vmaxOf(t)].toFixed(2) + (t.pick != null ? ' *' : '') : '—'}</td></tr>`).join('');
+}
+// 高さの入力（m、小数）。全角も半角にそろえる
+const normNum = v => toHalf(v).replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1').slice(0, 6);
+$('inH1').addEventListener('input', e => { const v = normNum(e.target.value); e.target.value = v; const t = trial(); if (t) { t.h1 = v === '' ? null : v; save(); redraw2(); } });
+$('inH2').addEventListener('input', e => { const v = normNum(e.target.value); e.target.value = v; S.h2 = v === '' ? null : v; save(); redraw2(); });
+
+function redraw() {
+  if (document.body.dataset.v !== 'meas') return;
+  if (vOnly()) return redraw2(); // No.2・No.3：v–t だけの画面
+  const tr = trial() || { T: [], X: [], F: [], V: [], sel: null, pick: null };
+  if (printNo === 4 && document.activeElement !== $('inS')) { $('inS').value = trial() && trial().s != null ? trial().s : ''; $('inS').disabled = !trial() || !!recording; }
+  const a = fitCanvas($('cvFX')), b = fitCanvas($('cvVT'));
+  const afx = axes(BASE.fx, tr.X, tr.F), avt = axes(BASE.vt, tr.T, tr.V);
+  mapFX = drawChart(a.g, { x: 0, y: 0, w: a.w, h: a.h }, tr.X, tr.F, { ...SCREEN, ...afx, color: COLORS.F, sel: tr.sel, band: 'rgba(22,25,29,.05)', selFill: 'rgba(194,65,12,.20)', handles: true, lockStart: !S.opt.moveStart, dots: true });
+  const vc = vChoice(tr);
+  mapVT = drawChart(b.g, { x: 0, y: 0, w: b.w, h: b.h }, tr.T, tr.V, { ...SCREEN, ...avt, color: COLORS.v, sel: tr.sel, endOnly: true, band: 'rgba(22,25,29,.06)', mark: vc ? vc.i : null, markLabel: vc ? `${vc.how === 'max' ? '最大 ' : ''}${tr.V[vc.i].toFixed(2)} m/s` : '' });
+  // 読み取り
+  const W = areaOf(tr);
+  $('rR').textContent = W != null ? `x ＝ ${tr.X[tr.sel[0]].toFixed(2)} 〜 ${tr.X[tr.sel[1]].toFixed(2)} m` : '—';
+  $('rW').textContent = W == null ? '—' : W.toFixed(2);
+  $('rv').textContent = vc ? tr.V[vc.i].toFixed(2) : '—';
+  $('rvLab').textContent = vc && vc.how === 'pick' ? `v（v–t の t ＝ ${tr.T[vc.i].toFixed(2)} s）` : 'v 最大（v–t）';
+  const hint = !tr.T.length || recording ? ''
+    : vc && vc.how === 'pick' ? '<button class="btn" id="btnUnpick" style="min-height:36px;font-size:14px">最大に戻す</button>' : '';
+  // まだ記録がないとき：空のグラフに次の操作を出す
+  if (!tr.T.length && !recording) {
+    const g = a.g, cx = a.w / 2, cy = a.h * 0.45;
+    g.fillStyle = '#5e6670'; g.font = '700 20px "BIZ UDPGothic","Hiragino Sans",sans-serif'; g.textAlign = 'center';
+    g.fillText(connected ? '' : '未接続', cx, cy); g.textAlign = 'left';
+  }
+  // 範囲の決め方の案内（バーを 2 回動かすまではグラフの上に大きく出す）
+  if (tr.T.length && !recording && tr.sel && tr.decided === false && !learned('range')) {
+    const g = a.g, cx = a.w / 2, cy = a.h * 0.30, txt = '「終わり」のバーを右へ動かして、範囲を決めてください。 ▶';
+    g.font = '700 20px "BIZ UDPGothic","Hiragino Sans",sans-serif'; const tw = g.measureText(txt).width;
+    g.fillStyle = 'rgba(22,25,29,.82)'; rr(g, cx - tw / 2 - 22, cy - 26, tw + 44, 52, 26); g.fill();
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(txt, cx, cy + 7); g.textAlign = 'left';
+  }
+  $('readHint').innerHTML = hint; $('readRow').style.display = hint ? '' : 'none';
+  const up = $('btnUnpick'); if (up) up.onclick = () => { tr.pick = null; save(); redraw(); };
+}
+addEventListener('resize', redraw);
+
+/* ---------------- 指の操作 ---------------- */
+function idxAtX(tr, xv) { let best = 0; for (let i = 0; i < tr.X.length; i++) if (Math.abs(tr.X[i] - xv) < Math.abs(tr.X[best] - xv)) best = i; return best; }
+(() => {
+  const cv = $('cvFX'); let drag = null;
+  const pos = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  // 範囲は 2 本のバーで決める。バーをつかんで動かす。バー以外を押したら、近いほうのバーがそこへ来る
+  const moveBar = (tr, which, i) => {
+    if (which === 'a') tr.sel = [Math.min(i, tr.sel[1] - 1), tr.sel[1]];
+    else tr.sel = [tr.sel[0], Math.max(i, tr.sel[0] + 1)];
+    tr.pick = null;
+  };
+  cv.addEventListener('pointerdown', e => {
+    const tr = trial(); if (!tr || recording || !tr.X.length || !tr.sel) return;
+    cv.setPointerCapture(e.pointerId); const p = pos(e);
+    const xa = mapFX.X(tr.X[tr.sel[0]]), xb = mapFX.X(tr.X[tr.sel[1]]);
+    // 2 本が近いときは、始めの線より右を押せば「終わり」をつかむ
+    // 始めは x＝0（放した位置）に固定。設定で「始めのバーも動かす」を有効にしたときだけつかめる
+    const which = !S.opt.moveStart ? 'b'
+      : Math.abs(xa - xb) < 60 ? (p.x < (xa + xb) / 2 ? 'a' : 'b') : (Math.abs(p.x - xa) < Math.abs(p.x - xb) ? 'a' : 'b');
+    drag = { which, moved: false };
+    if (Math.min(Math.abs(p.x - xa), Math.abs(p.x - xb)) > 36) { moveBar(tr, drag.which, idxAtX(tr, mapFX.ix(p.x))); drag.moved = true; redraw(); }
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return; const tr = trial();
+    moveBar(tr, drag.which, idxAtX(tr, mapFX.ix(pos(e).x))); drag.moved = true; redraw();
+  });
+  cv.addEventListener('pointerup', () => {
+    if (!drag) return;
+    if (drag.moved) { bump('range'); const tr = trial(); tr.decided = spanOk(tr); }
+    drag = null; save(); updateTool(); redraw();
+  });
+})();
+(() => { // v–t：押した時刻にいちばん近い点の速さを表示する（案内は出さない。「最大に戻す」で戻る）
+  const cv = $('cvVT');
+  cv.addEventListener('pointerup', e => {
+    const tr = trial(); if (!tr || recording || !tr.T.length) return;
+    const r = cv.getBoundingClientRect(), tv = mapVT.ix(e.clientX - r.left);
+    if (tv < tr.T[0] - 0.05 || tv > tr.T[tr.T.length - 1] + 0.05) return; // グラフの線のない所は無視
+    let best = 0;
+    for (let i = 1; i < tr.T.length; i++) if (Math.abs(tr.T[i] - tv) < Math.abs(tr.T[best] - tv)) best = i;
+    tr.pick = best; save(); redraw();
+  });
+})();
+
+/* ---------------- 画像と QR ---------------- */
+function sha256hex(str) { // 小さな SHA-256（http でも動くように自前）
+  const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+  const b = [...new TextEncoder().encode(str)], l = b.length * 8; b.push(0x80); while (b.length % 64 !== 56) b.push(0);
+  for (let i = 7; i >= 0; i--) b.push(i >= 4 ? 0 : (l >>> (i * 8)) & 255);
+  let H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const ro = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < b.length; o += 64) {
+    const w = []; for (let i = 0; i < 16; i++) w[i] = (b[o + 4 * i] << 24) | (b[o + 4 * i + 1] << 16) | (b[o + 4 * i + 2] << 8) | b[o + 4 * i + 3];
+    for (let i = 16; i < 64; i++) { const s0 = ro(w[i - 15], 7) ^ ro(w[i - 15], 18) ^ (w[i - 15] >>> 3), s1 = ro(w[i - 2], 17) ^ ro(w[i - 2], 19) ^ (w[i - 2] >>> 10); w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0; }
+    let [a, bb, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) { const t1 = (h + (ro(e, 6) ^ ro(e, 11) ^ ro(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0, t2 = ((ro(a, 2) ^ ro(a, 13) ^ ro(a, 22)) + ((a & bb) ^ (a & c) ^ (bb & c))) | 0; h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0; }
+    H = H.map((v, i) => (v + [a, bb, c, d, e, f, g, h][i]) | 0);
+  }
+  return H.map(v => (v >>> 0).toString(16).padStart(8, '0')).join('');
+}
+const b64url = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function deflate(u8) {
+  if (typeof CompressionStream === 'undefined') return null;
+  const s = new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+function features(tr, idx) { // QR に入れる特徴量（LLM で一括採点するとき用）
+  const vc = vChoice(tr), W = areaOf(tr), [i0, i1] = tr.sel;
+  const d = new Date(tr.at), p2 = n => String(n).padStart(2, '0');
+  const fx = []; for (let k = 0; k <= 12; k++) { const xv = tr.X[i0] + (tr.X[i1] - tr.X[i0]) * k / 12; fx.push(Math.round(tr.F[idxAtX(tr, xv)] * 100)); }
+  const vt = []; const tEnd = tr.T[tr.T.length - 1]; for (let k = 0; k <= 15; k++) { const tv = tEnd * k / 15; let j = 0; while (j < tr.T.length - 1 && tr.T[j] < tv) j++; vt.push(Math.round(tr.V[j] * 100)); }
+  const raw = tr.T.map((t, i) => `${t},${tr.X[i].toFixed(5)},${tr.F[i].toFixed(4)},${tr.V[i].toFixed(4)}`).join(';');
+  return {
+    k: 'SK1', p: printNo, c: S.cls, n: S.no, g: S.grp, t: `${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}`,
+    cart: S.cart.replace('-', ''), r: tr.rate, tr: noOf(tr, idx), ntr: (S.trials[printNo] || []).length,
+    xr: [+tr.X[i0].toFixed(3), +tr.X[i1].toFixed(3)], tr0: +tr.T[i0].toFixed(2), tr1: +tr.T[i1].toFixed(2),
+    W: +W.toFixed(4), v: +tr.V[vc.i].toFixed(3), vt0: +tr.T[vc.i].toFixed(2), vk: vc.how === 'max' ? 'm' : 'p', vmax: +Math.max(...tr.V).toFixed(3),
+    Fp: +Math.max(...tr.F).toFixed(3), xmax: +Math.max(...tr.X).toFixed(3), N: tr.T.length, fx, vt, h: sha256hex(raw).slice(0, 16),
+  };
+}
+// QR の中身：決まった順に「|」で並べ → deflate → base64url。先頭の SK2. が形式の目印。
+// 採点スクリプトは同じ順の名前（QR_FIELDS）を付け直して LLM に渡す。人がスマホで読んでも記号の列にしか見えない。
+const QR_FIELDS = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'xr', 'tr0', 'tr1', 'W', 'v', 'vk', 'vt0', 'vmax', 'Fp', 'xmax', 'N', 'fx', 'vt', 'h'];
+const short = v => Array.isArray(v) ? v.map(short).join(',') : typeof v === 'number' ? String(v).replace(/^0\./, '.').replace(/^-0\./, '-.') : String(v).replace(/[|]/g, '');
+async function qrPayload(obj, fields = QR_FIELDS) {
+  const text = new TextEncoder().encode(fields.map(k => short(obj[k])).join('|')), z = await deflate(text);
+  // 半オンライン実験の画像は形式の目印に V を付ける（SK2V.）。採点のときに実機の測定と区別できる
+  // 先生用の「装置を組む」で組んだ装置で測った回があれば、さらに T（SK2VT.）
+  const v = window.LAB ? (LAB.teacherBuilt() ? 'VT' : 'V') : '';
+  return z ? `SK2${v}.` + b64url(z) : `SK2${v}R.` + b64url(text);
+}
+// 半オンライン実験の画像：題の右に「半オンライン実験（シミュレーション）」と枠付きで入れる（実機の測定と見分ける）
+function simStamp(g, W0) {
+  if (!window.LAB) return;
+  const t = '半オンライン実験（シミュレーション）';
+  g.save(); g.font = '700 22px "BIZ UDPGothic","Hiragino Sans",sans-serif';
+  const w = g.measureText(t).width + 28, x = W0 - 64 - w;
+  g.strokeStyle = '#111'; g.lineWidth = 2; g.strokeRect(x, 84, w, 40);
+  g.fillStyle = '#111'; g.fillText(t, x + 14, 112);
+  // 先生用の「装置を組む」で組んだ装置で測った回があるときは、枠の下に小さく書く（組み立てを飛ばしたことがわかる）
+  if (LAB.teacherBuilt()) { g.font = '700 16px "BIZ UDPGothic","Hiragino Sans",sans-serif'; g.textAlign = 'right'; g.fillText('先生用で組んだ装置', x + w, 146); }
+  g.restore();
+}
+// No.2 の QR：先頭の p＝2 で形式を区別。ru＝各回の「番号,h₁,読んだ v,その時刻,読み方（m＝全体の最大／p＝押して選んだ点）」を ; でつなぐ
+const QR_FIELDS_2 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'h2', 'nr', 'ru', 'h'];
+function features2() {
+  const list = S.trials[2] || [], last = list[list.length - 1], d = new Date(last.at), p2 = n => String(n).padStart(2, '0');
+  const ru = list.map((t, i) => { const im = vmaxOf(t); return [noOf(t, i), t.h1 == null ? '' : t.h1, t.V[im].toFixed(3), t.T[im].toFixed(2), t.pick != null ? 'p' : 'm'].join(','); }).join(';');
+  const raw = list.map(t => t.T.map((x, i) => `${x},${t.V[i]}`).join(';')).join('/');
+  return { p: 2, c: S.cls, n: S.no, g: S.grp, t: `${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}`,
+    cart: S.cart.replace('-', ''), r: last.rate, h2: S.h2 == null ? '' : S.h2, nr: list.length, ru, h: sha256hex(raw).slice(0, 16) };
+}
+// No.2 の画像：全回の v–t を重ねたグラフ（各回の最大に番号）と「回・h₁・h₂・v 最大」の表
+async function makeImage2() {
+  const list = S.trials[2] || [];
+  const W0 = 1600, H0 = 1131, cv = document.createElement('canvas'); cv.width = W0; cv.height = H0;
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W0, H0);
+  const F = (sz, wt = 400) => `${wt} ${sz}px "BIZ UDPGothic","Hiragino Sans",sans-serif`;
+  g.fillStyle = '#555'; g.font = F(19); g.fillText('物理基礎　エネルギー　No.2', 64, 72);
+  g.fillStyle = '#111'; g.font = F(38, 700); g.fillText('力学的エネルギー保存則　測定結果', 64, 116); simStamp(g, W0);
+  g.fillRect(64, 128, W0 - 128, 2.5);
+  const d = new Date(list[list.length - 1].at), p2 = n => String(n).padStart(2, '0');
+  const meta = [['クラス', S.cls || '—'], ['番号', S.no || '—'], ['班', S.grp || '—'], ['日時', `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`], ['カート', S.cart], ['サンプリング', `${list[0].rate} Hz`]];
+  let mx = 64; for (const [k, v] of meta) { g.font = F(21); g.fillStyle = '#333'; g.fillText(k, mx, 170); mx += g.measureText(k).width + 6; g.font = F(24, 700); g.fillStyle = '#111'; g.fillText(v, mx, 170); mx += g.measureText(v).width + 30; }
+  g.font = F(21, 700); g.fillText('v–t グラフ（全回を重ねて表示。数字は回）', 64, 214);
+  let map = null;
+  list.forEach((t, i) => { map = drawChart(g, { x: 40, y: 222, w: 920, h: 860 }, t.T, t.V, { ...PRINT, ...BASE2, scale: 1.55, color: '#111', lw: 2.6, noGrid: map != null }); });
+  g.font = F(22, 700); g.fillStyle = '#111'; g.textAlign = 'center';
+  list.forEach((t, i) => { const im = vmaxOf(t); g.fillText(noOf(t, i), map.X(t.T[im]), map.Y(t.V[im]) - 14); }); g.textAlign = 'left';
+  // 表
+  const cw = [80, 140, 140, 170], tx = W0 - 64 - cw.reduce((a, b) => a + b, 0), ty = 230, rh = 50; // 右の余白 64 に収める
+  const head = ['回', 'h₁〔m〕', 'h₂〔m〕', 'v 最大〔m/s〕'];
+  g.strokeStyle = '#222'; g.lineWidth = 1.5;
+  let cx = tx; head.forEach((h, j) => { g.fillStyle = '#eee'; g.fillRect(cx, ty, cw[j], rh); g.strokeRect(cx, ty, cw[j], rh); g.fillStyle = '#111'; g.font = F(20, 700); g.textAlign = 'center'; g.fillText(h, cx + cw[j] / 2, ty + 33); cx += cw[j]; });
+  list.forEach((t, i) => {
+    const row = [noOf(t, i), fmtH(t.h1), fmtH(S.h2), t.V[vmaxOf(t)].toFixed(2) + (t.pick != null ? ' *' : '')]; let x = tx; const y = ty + rh * (i + 1);
+    row.forEach((v, j) => { g.strokeRect(x, y, cw[j], rh); g.fillStyle = '#111'; g.font = F(22); g.fillText(String(v), x + cw[j] / 2, y + 33); x += cw[j]; });
+  });
+  g.textAlign = 'left';
+  if (list.some(t => t.pick != null)) { g.font = F(17); g.fillStyle = '#333'; g.fillText('* は v–t の点を選んで読んだ値', tx, ty + rh * (list.length + 1) + 30); }
+  const feat = features2(), payload = await qrPayload(feat, QR_FIELDS_2), q = QR.encode([...new TextEncoder().encode(payload)], 'M');
+  QR.draw(g, q, W0 - 34 - 262, 838, 262);
+  return { url: cv.toDataURL('image/png'), payload, feat, version: q.version };
+}
+// No.3 の QR と画像：1 回分の v–t と、読んだ v
+const QR_FIELDS_3 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'v', 'tv', 'vk', 'vt', 'N', 'h'];
+function features3(tr, idx) {
+  const im = vmaxOf(tr), d = new Date(tr.at), p2 = n => String(n).padStart(2, '0');
+  const vt = []; const tEnd = tr.T[tr.T.length - 1]; for (let k = 0; k <= 15; k++) { const tv = tEnd * k / 15; let j = 0; while (j < tr.T.length - 1 && tr.T[j] < tv) j++; vt.push(Math.round(tr.V[j] * 100)); }
+  return { p: 3, c: S.cls, n: S.no, g: S.grp, t: `${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}`,
+    cart: S.cart.replace('-', ''), r: tr.rate, tr: noOf(tr, idx), ntr: (S.trials[3] || []).length, v: +tr.V[im].toFixed(3), tv: +tr.T[im].toFixed(2), vk: tr.pick != null ? 'p' : 'm',
+    vt, N: tr.T.length, h: sha256hex(tr.T.map((t, i) => `${t},${tr.V[i]}`).join(';')).slice(0, 16) };
+}
+async function makeImage3() {
+  const tr = trial(), idx = cur, im = vmaxOf(tr);
+  const W0 = 1600, H0 = 1131, cv = document.createElement('canvas'); cv.width = W0; cv.height = H0;
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W0, H0);
+  const F = (sz, wt = 400) => `${wt} ${sz}px "BIZ UDPGothic","Hiragino Sans",sans-serif`;
+  g.fillStyle = '#555'; g.font = F(19); g.fillText('物理基礎　エネルギー　No.3', 64, 72);
+  g.fillStyle = '#111'; g.font = F(38, 700); g.fillText('系と力学的エネルギー　測定結果', 64, 116); simStamp(g, W0);
+  g.fillRect(64, 128, W0 - 128, 2.5);
+  const d = new Date(tr.at), p2 = n => String(n).padStart(2, '0');
+  const meta = [['クラス', S.cls || '—'], ['番号', S.no || '—'], ['班', S.grp || '—'], ['日時', `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`], ['カート', S.cart], ['測定', `${noOf(tr, idx)} 回目`], ['サンプリング', `${tr.rate} Hz`]];
+  let mx = 64; for (const [k, v] of meta) { g.font = F(21); g.fillStyle = '#333'; g.fillText(k, mx, 170); mx += g.measureText(k).width + 6; g.font = F(24, 700); g.fillStyle = '#111'; g.fillText(v, mx, 170); mx += g.measureText(v).width + 30; }
+  g.font = F(21, 700); g.fillText('v–t グラフ', 64, 214);
+  drawChart(g, { x: 40, y: 222, w: 1000, h: 860 }, tr.T, tr.V, { ...PRINT, ...BASE2, scale: 1.55, color: '#111', lw: 3, mark: im, markLabel: `${tr.pick != null ? '' : '最大 '}${tr.V[im].toFixed(2)} m/s` });
+  // 表（1 行）
+  const lab = tr.pick != null ? `v（t ＝ ${tr.T[im].toFixed(2)} s）` : 'v 最大（v–t）', cw = 420, tx = W0 - 64 - cw, ty = 230;
+  g.strokeStyle = '#222'; g.lineWidth = 1.5; g.fillStyle = '#eee'; g.fillRect(tx, ty, cw, 50); g.strokeRect(tx, ty, cw, 50); g.strokeRect(tx, ty + 50, cw, 56);
+  g.fillStyle = '#111'; g.textAlign = 'center'; g.font = F(21, 700); g.fillText(lab, tx + cw / 2, ty + 33); g.font = F(28); g.fillText(`${tr.V[im].toFixed(2)} m/s`, tx + cw / 2, ty + 90); g.textAlign = 'left';
+  const feat = features3(tr, idx), payload = await qrPayload(feat, QR_FIELDS_3), q = QR.encode([...new TextEncoder().encode(payload)], 'M');
+  QR.draw(g, q, W0 - 34 - 262, 838, 262);
+  return { url: cv.toDataURL('image/png'), payload, feat, version: q.version };
+}
+// No.4 の QR：先頭の p＝4 で形式を区別。ru＝各回の
+// 「番号,終わりの x（床に着いた位置）,その時刻,面積（F–x）,読んだ v,その時刻,読み方（m／p）,L（メジャー）」を ; でつなぐ
+const QR_FIELDS_4 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'nr', 'ru', 'h'];
+function features4() {
+  const list = S.trials[4] || [], last = list[list.length - 1], d = new Date(last.at), p2 = n => String(n).padStart(2, '0');
+  const ru = list.map((t, i) => {
+    const ok = spanOk(t), vc = vChoice(t);
+    return [noOf(t, i), ok ? t.X[t.sel[1]].toFixed(3) : '', ok ? t.T[t.sel[1]].toFixed(2) : '', ok ? areaOf(t).toFixed(4) : '',
+      vc ? t.V[vc.i].toFixed(3) : '', vc ? t.T[vc.i].toFixed(2) : '', vc ? (vc.how === 'max' ? 'm' : 'p') : '', t.s == null ? '' : t.s].join(',');
+  }).join(';');
+  const raw = list.map(t => t.T.map((x, i) => `${x},${t.X[i]},${t.F[i]},${t.V[i]}`).join(';')).join('/');
+  return { p: 4, c: S.cls, n: S.no, g: S.grp, t: `${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}`,
+    cart: S.cart.replace('-', ''), r: last.rate, nr: list.length, ru, h: sha256hex(raw).slice(0, 16) };
+}
+// No.4 の画像：全回の F–x と v–t を重ね（選んでいる回は太線、ほかは灰色）、下に「回・範囲・面積・v 最大・L」の表
+// 1 回目（f を求める回）と 2 回目（h を変えて予測を確かめる回）の両方を 1 枚で出す
+async function makeImage4() {
+  const list = S.trials[4] || [], sel = list[cur];
+  const W0 = 1600, H0 = 1131, cv = document.createElement('canvas'); cv.width = W0; cv.height = H0;
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W0, H0);
+  const F = (sz, wt = 400) => `${wt} ${sz}px "BIZ UDPGothic","Hiragino Sans",sans-serif`;
+  g.fillStyle = '#555'; g.font = F(19); g.fillText('物理基礎　エネルギー　No.4', 64, 72);
+  g.fillStyle = '#111'; g.font = F(38, 700); g.fillText(`${PRINTS[3].title}　測定結果`, 64, 116); simStamp(g, W0);
+  g.fillRect(64, 128, W0 - 128, 2.5);
+  const d = new Date(list[list.length - 1].at), p2 = n => String(n).padStart(2, '0');
+  const meta = [['クラス', S.cls || '—'], ['番号', S.no || '—'], ['班', S.grp || '—'], ['日時', `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`], ['カート', S.cart], ['サンプリング', `${list[0].rate} Hz`]];
+  let mx = 64; for (const [k, v] of meta) { g.font = F(21); g.fillStyle = '#333'; g.fillText(k, mx, 170); mx += g.measureText(k).width + 6; g.font = F(24, 700); g.fillStyle = '#111'; g.fillText(v, mx, 170); mx += g.measureText(v).width + 30; }
+  const selNo = noOf(sel, cur);
+  g.font = F(21, 700); g.fillText(`F–x グラフ（全回を重ねて表示。太線は ${selNo} 回目）`, 64, 214); g.fillText('v–t グラフ（数字は回）', 816, 214);
+  // 軸は全回が入る大きさにそろえる
+  const all = k => list.flatMap(t => t[k]);
+  const afx = axes(BASE.fx, all('X'), all('F')), avt = axes(BASE.vt, all('T'), all('V'));
+  const bFX = { x: 40, y: 222, w: 740, h: 500 }, bVT = { x: 792, y: 222, w: 740, h: 500 };
+  const gray = { color: '#a8a8a8', lw: 1.6, ink: '#a8a8a8', band: 'rgba(0,0,0,0)' };
+  let mF = null, mV = null;
+  list.forEach((t, i) => {
+    if (i === cur) return;
+    mF = drawChart(g, bFX, t.X, t.F, { ...PRINT, ...afx, scale: 1.4, ...gray, noGrid: mF != null, sel: spanOk(t) ? t.sel : null, endOnly: true });
+    mV = drawChart(g, bVT, t.T, t.V, { ...PRINT, ...avt, scale: 1.4, ...gray, noGrid: mV != null });
+  });
+  const vcs = vChoice(sel);
+  mF = drawChart(g, bFX, sel.X, sel.F, { ...PRINT, ...afx, scale: 1.4, color: '#111', lw: 3, noGrid: mF != null, sel: spanOk(sel) ? sel.sel : null, endOnly: true, endSolid: true, band: 'rgba(0,0,0,.035)', selFill: 'rgba(0,0,0,.20)' });
+  mV = drawChart(g, bVT, sel.T, sel.V, { ...PRINT, ...avt, scale: 1.4, color: '#111', lw: 3, noGrid: mV != null, sel: spanOk(sel) ? sel.sel : null, endOnly: true, band: 'rgba(0,0,0,.05)', mark: vcs ? vcs.i : null, markLabel: vcs ? `${vcs.how === 'max' ? '最大 ' : ''}${sel.V[vcs.i].toFixed(2)} m/s` : '' });
+  // 回の番号：F–x は終わりの線の上（同じ位置の回は「1・3」とまとめる）、v–t は読んだ v の点の上
+  g.font = F(20, 700); g.fillStyle = '#111'; g.textAlign = 'center';
+  const ends = [];
+  list.forEach((t, i) => {
+    if (!spanOk(t)) return; const x = mF.X(t.X[t.sel[1]]), near = ends.find(e => Math.abs(e.x - x) < 30);
+    if (near) near.n.push(noOf(t, i)); else ends.push({ x, n: [noOf(t, i)] });
+  });
+  ends.forEach(e => g.fillText(e.n.join('・'), e.x, mF.T - 6));
+  // v–t の番号も、近くに重なる回は「1・2」とまとめる（選んでいる回は「最大 …」の印があるので付けない）
+  const tops = [];
+  list.forEach((t, i) => {
+    if (i === cur) return; const vc = vChoice(t); if (!vc) return;
+    const x = mV.X(t.T[vc.i]), y = mV.Y(t.V[vc.i]) - 12, near = tops.find(q => Math.abs(q.x - x) < 30 && Math.abs(q.y - y) < 22);
+    if (near) near.n.push(noOf(t, i)); else tops.push({ x, y, n: [noOf(t, i)] });
+  });
+  tops.forEach(q => g.fillText(q.n.join('・'), q.x, q.y));
+  g.textAlign = 'left';
+  // 表（画面の読み取り欄と同じ言葉）
+  const head = ['回', '範囲〔m〕', '面積（F–x）〔N·m〕', 'v 最大（v–t）〔m/s〕', 'L〔m〕'], cw = [90, 250, 240, 250, 150];
+  const tx = 64, ty = 748, rh = Math.min(46, Math.floor((H0 - 84 - ty) / (list.length + 1))); // 下に注記 2 行分を残す
+  g.strokeStyle = '#222'; g.lineWidth = 1.5;
+  let cx = tx; head.forEach((h, j) => { g.fillStyle = '#eee'; g.fillRect(cx, ty, cw[j], rh); g.strokeRect(cx, ty, cw[j], rh); g.fillStyle = '#111'; g.font = F(19, 700); g.textAlign = 'center'; g.fillText(h, cx + cw[j] / 2, ty + rh / 2 + 7); cx += cw[j]; });
+  list.forEach((t, i) => {
+    const ok = spanOk(t), vc = vChoice(t), y = ty + rh * (i + 1);
+    const row = [noOf(t, i), ok ? `${t.X[t.sel[0]].toFixed(2)} 〜 ${t.X[t.sel[1]].toFixed(2)}` : '—', ok ? areaOf(t).toFixed(2) : '—',
+      vc ? t.V[vc.i].toFixed(2) + (vc.how === 'pick' ? ' *' : '') : '—', t.s != null ? t.s : '—'];
+    let x = tx;
+    row.forEach((v, j) => { if (i === cur) { g.fillStyle = '#f2f2f2'; g.fillRect(x, y, cw[j], rh); } g.strokeRect(x, y, cw[j], rh); g.fillStyle = '#111'; g.font = F(21, i === cur ? 700 : 400); g.fillText(String(v), x + cw[j] / 2, y + rh / 2 + 7); x += cw[j]; });
+  });
+  g.textAlign = 'left';
+  const notes = ['L はメジャーで測った距離（放した位置〜止まった位置）'];
+  if (list.some(t => t.pick != null)) notes.push('* は v–t の点を選んで読んだ値');
+  g.font = F(17); g.fillStyle = '#333'; notes.forEach((s, k) => g.fillText(s, tx, ty + rh * (list.length + 1) + 26 + k * 24));
+  const feat = features4(), payload = await qrPayload(feat, QR_FIELDS_4), q = QR.encode([...new TextEncoder().encode(payload)], 'M');
+  QR.draw(g, q, W0 - 34 - 262, 838, 262);
+  return { url: cv.toDataURL('image/png'), payload, feat, version: q.version };
+}
+async function makeImage() {
+  if (printNo === 2) return makeImage2();
+  if (printNo === 3) return makeImage3();
+  if (printNo === 4) return makeImage4();
+  const tr = trial(); const idx = cur;
+  const W0 = 1600, H0 = 1131, cv = document.createElement('canvas'); cv.width = W0; cv.height = H0;
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W0, H0);
+  const F = (sz, wt = 400) => `${wt} ${sz}px "BIZ UDPGothic","Hiragino Sans",sans-serif`;
+  const p = PRINTS[printNo - 1];
+  g.fillStyle = '#555'; g.font = F(19); g.fillText(`物理基礎　エネルギー　No.${printNo}`, 64, 72);
+  g.fillStyle = '#111'; g.font = F(38, 700); g.fillText(`${p.title}　測定結果`, 64, 116); simStamp(g, W0);
+  g.fillRect(64, 128, W0 - 128, 2.5);
+  const d = new Date(tr.at), p2 = n => String(n).padStart(2, '0');
+  const meta = [['クラス', S.cls || '—'], ['番号', S.no || '—'], ['班', S.grp || '—'], ['日時', `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`], ['カート', S.cart], ['測定', `${noOf(tr, idx)} 回目`], ['サンプリング', `${tr.rate} Hz`]];
+  let mx = 64; for (const [k, v] of meta) { g.font = F(21); g.fillStyle = '#333'; g.fillText(k, mx, 170); mx += g.measureText(k).width + 6; g.font = F(24, 700); g.fillStyle = '#111'; g.fillText(v, mx, 170); mx += g.measureText(v).width + 30; }
+  g.font = F(21, 700); g.fillText('F–x グラフ', 64, 214); g.fillText('v–t グラフ', 816, 214);
+  const afx = axes(BASE.fx, tr.X, tr.F), avt = axes(BASE.vt, tr.T, tr.V), vc = vChoice(tr);
+  // 画面と同じ形：始めは 0 に固定。F–x は終わりを実線 1 本、v–t は範囲の時間の終わりを点線 1 本
+  drawChart(g, { x: 40, y: 222, w: 740, h: 640 }, tr.X, tr.F, { ...PRINT, ...afx, scale: 1.55, color: '#111', lw: 3, sel: tr.sel, endOnly: true, endSolid: true, band: 'rgba(0,0,0,.035)', selFill: 'rgba(0,0,0,.20)' });
+  drawChart(g, { x: 792, y: 222, w: 740, h: 640 }, tr.T, tr.V, { ...PRINT, ...avt, scale: 1.55, color: '#111', lw: 3, sel: tr.sel, endOnly: true, band: 'rgba(0,0,0,.05)', mark: vc.i, markLabel: `${vc.how === 'max' ? '最大 ' : ''}${tr.V[vc.i].toFixed(2)} m/s` });
+  // 表
+  const cols = [['範囲', `x ＝ ${tr.X[tr.sel[0]].toFixed(2)} 〜 ${tr.X[tr.sel[1]].toFixed(2)} m`], ['面積（F–x）', `${areaOf(tr).toFixed(2)} N·m`], [vc.how === 'max' ? 'v 最大（v–t）' : `v（v–t の t ＝ ${tr.T[vc.i].toFixed(2)} s）`, `${tr.V[vc.i].toFixed(2)} m/s`]]; // 画面の読み取り欄と同じ言葉
+  // 表を描く（見出しの行と値の行）
+  const table = (rows, ty, cw) => {
+    let cx = 64; g.strokeStyle = '#222'; g.lineWidth = 1.5;
+    rows.forEach(([h, v], i) => {
+      g.fillStyle = '#eee'; g.fillRect(cx, ty, cw[i], 40); g.strokeRect(cx, ty, cw[i], 40); g.strokeRect(cx, ty + 40, cw[i], 40);
+      g.fillStyle = '#111'; g.textAlign = 'center'; g.font = F(19, 700); g.fillText(h, cx + cw[i] / 2, ty + 27); g.font = F(22); g.fillText(v, cx + cw[i] / 2, ty + 69); cx += cw[i];
+    });
+    g.textAlign = 'left';
+  };
+  table(cols, 905, [460, 360, 420]);
+  // QR
+  const feat = features(tr, idx), payload = await qrPayload(feat, QR_FIELDS), q = QR.encode([...new TextEncoder().encode(payload)], 'M');
+  QR.draw(g, q, W0 - 34 - 262, 838, 262);
+  return { url: cv.toDataURL('image/png'), payload, feat, version: q.version };
+}
+let lastImg = null;
+$('btnSave').onclick = async () => {
+  lastImg = await makeImage();
+  $('imgOut').src = lastImg.url; $('qrText').hidden = true; $('ovImage').classList.add('show');
+};
+$('btnCloseImg').onclick = () => $('ovImage').classList.remove('show');
+$('btnQR').onclick = () => {
+  const el = $('qrText'); el.hidden = !el.hidden;
+  el.textContent = `QR の文字列（型番 ${lastImg.version}、${lastImg.payload.length} 文字）：\n${lastImg.payload}\n\n採点スクリプトで戻した中身（LLM に渡すもの）：\n${JSON.stringify(lastImg.feat, null, 1)}`;
+};
+$('btnDownload').onclick = async () => {
+  const name = `No${printNo}_${S.cls || 'X'}${S.no || ''}_${cur + 1}.png`;
+  const blob = await (await fetch(lastImg.url)).blob(), file = new File([blob], name, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { return; } }
+  else { const a = document.createElement('a'); a.href = lastImg.url; a.download = name; a.click(); }
+  $('ovImage').classList.remove('show');
+  disconnect();
+  popup('保存しました', '写真アプリに保存しました。\nカートとの接続を切りました。');
+};
+
+/* ---------------- 小さな知らせ（元に戻す付き） ---------------- */
+let toastTimer = null;
+function toast(msg, act, fn) {
+  const t = $('toast'); t.innerHTML = esc(msg) + (act ? ` <button>${act}</button>` : '');
+  if (act) t.querySelector('button').onclick = () => { fn(); t.classList.remove('show'); };
+  t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), act ? 6000 : 3200);
+}
+
+/* ---------------- はじめ ---------------- */
+buildToc(); document.body.dataset.v = 'home'; refreshConnect();
+$('btnReset').onclick = () => { S.trials = {}; S.seen = {}; save(); cur = -1; renderTrials(); updateTool(); redraw(); toast('初めの状態に戻しました'); };
+/* ---------------- 設定（右上の歯車） ---------------- */
+$('btnSet').onclick = () => { $('optMoveStart').checked = S.opt.moveStart; $('ovSet').classList.add('show'); };
+$('optMoveStart').onchange = e => { S.opt.moveStart = e.target.checked; save(); redraw(); };
+$('setOk').onclick = () => $('ovSet').classList.remove('show');
+$('btnDelAll').onclick = () => {
+  const n = (S.trials[printNo] || []).length; $('ovSet').classList.remove('show');
+  if (!n) return toast('この画面に測定データはありません。');
+  popup('測定データの削除', `この画面の測定データ（${n} 回分）をすべて削除します。\n削除したデータは元に戻せません。`, () => {
+    S.trials[printNo] = []; cur = -1; save(); renderTrials(); updateTool(); redraw();
+  }, { ok: 'すべて削除する', alt: ['キャンセル', () => {}], danger: true });
+};
+/* No.2：v–t を押すと、その時刻にいちばん近い点の速さを読む（「最大に戻す」で戻る） */
+let map2 = null;
+$('cvV2').addEventListener('pointerup', e => {
+  const tr = trial(); if (!tr || recording || !tr.T.length || !map2) return;
+  const r = $('cvV2').getBoundingClientRect(), tv = map2.ix(e.clientX - r.left);
+  if (tv < tr.T[0] - 0.05 || tv > tr.T[tr.T.length - 1] + 0.05) return;
+  let best = 0; for (let i = 1; i < tr.T.length; i++) if (Math.abs(tr.T[i] - tv) < Math.abs(tr.T[best] - tv)) best = i;
+  tr.pick = best; save(); redraw2();
+});
+$('r2Unpick').onclick = () => { const tr = trial(); if (tr) { tr.pick = null; save(); redraw2(); } };
+/* No.4：すべった距離 s（メジャーで測った値、m）を回ごとに入力 */
+$('inS').addEventListener('input', e => { const v = normNum(e.target.value); e.target.value = v; const t = trial(); if (t) { t.s = v === '' ? null : v; save(); } });

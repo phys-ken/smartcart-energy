@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>エネルギー実験 測定（試作・見本データ）</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="banner">試作（見本データ）　<button id="btnReset" class="linkbtn">記録と案内を初めの状態に戻す</button></div>
+
+<!-- ============ ホーム ============ -->
+<section id="vHome" class="view">
+  <div class="bar">
+    <div><div class="series">物理基礎　エネルギー</div><div class="ttl">実験の測定</div></div>
+    <div class="spacer"></div>
+    <div class="pill" id="pillHome"><span class="dot off"></span>未接続</div>
+    <button class="btn help" id="btnHelp"><span class="qmark">?</span>使い方</button>
+  </div>
+  <main class="home">
+    <div>
+      <div><span class="tab">プリントを選ぶ</span></div>
+      <div class="toc" id="toc"></div>
+    </div>
+    <div class="side">
+      <div class="panel">
+        <label class="field"><span class="lab">クラス</span><input id="inClass" maxlength="6" autocomplete="off"></label>
+        <label class="field"><span class="lab">番号</span><input id="inNo" maxlength="3" inputmode="numeric" autocomplete="off"></label>
+        <label class="field"><span class="lab">班</span><input id="inGroup" maxlength="3" autocomplete="off" placeholder="任意"></label>
+        <p class="hint">入力した内容は、この iPad の中にだけ保存されます。</p>
+      </div>
+      <div class="panel">
+        <h4>カート番号</h4>
+        <label class="field"><input id="inCart" class="cartno" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="000-000"></label>
+        <p class="hint">カートの側面のラベルに書かれた 6 桁の番号を入力してください。</p>
+        <button id="btnConnect" class="big-btn" disabled><svg class="bt" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="btnConnectText">接続</span></button>
+        <div class="warn" id="connWarn" hidden><b>カートが見つかりません</b><ul><li>カートの電源は入っていますか</li><li>番号はラベルと同じですか</li><li>ほかの iPad につながっていませんか</li></ul></div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- ============ 測定画面 ============ -->
+<section id="vMeas" class="view">
+  <div class="bar">
+    <button class="back" id="btnBack"><span class="chev" aria-hidden="true">‹</span>一覧</button>
+    <div><div class="series" id="mSeries"></div><div class="ttl" id="mTitle"></div></div>
+    <div class="spacer"></div>
+    <div class="who" id="who"></div>
+    <div class="pill" id="pillMeas"><span class="dot"></span><span id="pillText"></span></div>
+    <button class="btn gear" id="btnSet" aria-label="設定"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>設定</button>
+  </div>
+  <!-- No.2：v–t を大きく 1 枚（全回を重ねる）＋右に高さの入力と一覧 -->
+  <main class="meas2" id="m2">
+    <div class="card">
+      <h5><span class="key" style="background:var(--v)"></span>v–t<span class="sub2">選んだ回は太線、ほかの回は灰色の細線</span></h5>
+      <canvas id="cvV2" class="plot"></canvas>
+    </div>
+    <div class="right2">
+      <div class="read2">
+        <div class="r2head" id="r2Title">—</div>
+        <label class="hrow honly"><span>はじめの高さ h<sub>1</sub></span><input id="inH1" inputmode="decimal" autocomplete="off" placeholder="未入力"><span class="u">m</span></label>
+        <label class="hrow honly"><span>あとの高さ h<sub>2</sub><small>（全回共通）</small></span><input id="inH2" inputmode="decimal" autocomplete="off" placeholder="未入力"><span class="u">m</span></label>
+        <div class="hrow"><span id="r2vLab">v 最大（v–t）</span><b id="r2v" class="valV">—</b><span class="u">m/s</span></div>
+        <button class="btn" id="r2Unpick" hidden style="min-height:36px;font-size:14px;margin-top:6px">最大に戻す</button>
+      </div>
+      <div class="list2">
+        <table><thead><tr><th>回</th><th class="honly">h<sub>1</sub>〔m〕</th><th>v 最大〔m/s〕</th></tr></thead><tbody id="t2body"></tbody></table>
+      </div>
+    </div>
+  </main>
+  <main class="meas">
+    <div class="card">
+      <h5><span class="key" style="background:var(--F)"></span>F–x</h5>
+      <canvas id="cvFX" class="plot"></canvas>
+    </div>
+    <div class="right">
+      <div class="card">
+        <h5><span class="key" style="background:var(--v)"></span>v–t</h5>
+        <canvas id="cvVT" class="plot"></canvas>
+      </div>
+      <div class="read">
+        <div class="wide plain"><small>範囲</small><b id="rR">—</b></div>
+        <div><small>面積（F–x）</small><b id="rW" class="valF">—</b><span>N·m</span></div>
+        <div><small id="rvLab">v 最大（v–t）</small><b id="rv" class="valV">—</b><span>m/s</span></div>
+        <label class="wide plain p4only srow"><small>メジャーで測った距離 L（放した位置〜止まった位置）</small><span class="sin"><input id="inS" inputmode="decimal" autocomplete="off" placeholder="未入力"><span>m</span></span></label>
+        <div class="wide" id="readRow"><small id="readHint"></small></div>
+      </div>
+    </div>
+  </main>
+  <div class="tool">
+    <!-- 1. 記録（ボタンの中に名前と経過時間） -->
+    <button class="recbtn" id="btnRec"><span class="recdot"></span><span class="rectxt"><b id="recTitle">測定開始</b><small id="recStatus"></small></span></button>
+    <span class="sep forceonly"></span>
+    <!-- 2. キャリブレーション（済んだらボタンに ✓）。力センサーを使わないプリントでは出さない -->
+    <button class="btn zbtn" id="btnZero"><span id="zeroText">キャリブレーション</span><span class="zcheck" id="zeroNote"></span></button>
+    <span class="sep" id="trialSep"></span>
+    <!-- 3. 測定の並び（測定があるときだけ） -->
+    <div class="trialbox" id="trialBox"><div class="trials" id="trials"></div></div>
+    <div class="spacer"></div>
+    <span class="status" id="saveNote" hidden></span>
+    <button class="save" id="btnSave" disabled><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>画像を保存</button>
+  </div>
+</section>
+
+<!-- ============ 重ねる画面 ============ -->
+<div id="ovChooser" class="ov">
+  <div class="chooser">
+    <div class="ch-h">“bluefy” がペアリングを求めています<small>（ブラウザの一覧の見本）</small></div>
+    <div class="ch-list"><button id="chItem" class="ch-item"><span id="chName">Smart Cart 123-456</span><span class="sig">▂▄▆</span></button></div>
+    <div class="ch-foot"><button id="chCancel" class="btn">キャンセル</button></div>
+  </div>
+</div>
+
+<div id="ovCheck" class="ov">
+  <div class="sheet-card">
+    <h3>接続の確認</h3>
+    <div class="bigno" id="bigNo"></div>
+    <div class="steps">
+      <div class="step"><b>1</b>この番号がカートのラベルの番号と同じであることを確認してください。</div>
+      <div class="step wait" id="stepMove"><b>2</b>カートを手で少し動かしてください。</div>
+    </div>
+    <div class="live" id="liveBox"><span class="meter"><i id="meterBar"></i></span><span id="liveText"></span></div>
+    <div class="row2">
+      <button class="btn" id="btnWrong">番号が違うので接続を切る</button>
+      <button class="btn demo" id="btnShake">（見本）カートを動かす</button>
+    </div>
+  </div>
+</div>
+
+<div id="ovImage" class="ov">
+  <div class="imgbox">
+    <div class="imgbar"><span class="spacer"></span>
+      <button class="btn demo" id="btnQR">QR の中身</button>
+      <button class="save" id="btnDownload">保存</button><button class="btn" id="btnCloseImg">閉じる</button></div>
+    <img id="imgOut" alt="測定結果の画像">
+    <pre id="qrText" hidden></pre>
+  </div>
+</div>
+
+<div id="ovSet" class="ov" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="pop">
+    <h3 id="setTitle">設定</h3>
+    <label class="switch"><input type="checkbox" id="optMoveStart"><span><b>始めのバーも動かす</b><small>通常は使用しません。測定開始後にカートを動かしてしまった場合などに使用します。</small></span></label>
+    <button class="btn dangerline" id="btnDelAll">この画面の測定データをすべて削除する</button>
+    <div class="pop-foot"><button class="save" id="setOk">閉じる</button></div>
+  </div>
+</div>
+
+<div id="ovPop" class="ov" role="dialog" aria-modal="true" aria-labelledby="popTitle">
+  <div class="pop"><h3 id="popTitle"></h3><p id="popBody"></p><div class="pop-foot"><button class="btn" id="popAlt" hidden></button><button class="save" id="popOk">わかりました</button></div></div>
+</div>
+
+<div id="coach" role="dialog" aria-modal="true" aria-labelledby="coachTitle">
+  <div id="coachHole"></div>
+  <div id="coachCard"><h3 id="coachTitle"></h3><p id="coachBody"></p><div class="pop-foot"><button class="save" id="coachOk">わかりました</button></div><span class="coach-arrow"></span></div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<script src="qr.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
