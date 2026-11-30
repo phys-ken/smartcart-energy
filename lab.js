@@ -387,7 +387,7 @@
       if (c.cart) { if (!at) return openDetail('cart'); c.cart.s = sOn; }
       // 向きは初めから正しく置く（フック＝力センサーを滑車の側）。先生「フックを糸につけるのは当たり前だから、デフォルトで正しい向きに」
       // 向きを変えることはできる（拡大して「向きを変える」）。逆向きにすると v・x・F の符号が逆になる
-      else { c.cart = { s: sOn ?? 0.40, rev: false, bars: 0, tapeF: false, tapeR: false, power: false, sticker: false }; resetPh(); }
+      else { c.cart = { s: sOn ?? 0.40, rev: false, bars: 0, tapeF: false, tapeR: false, power: true, sticker: false }; resetPh(); }
     }
     else if (id === 'bar') { if (!c.cart) return say('先にカートをレールに置いてください。'); if (c.cart.bars >= 2) return say('カートに載せられるおもりは 2 個までです。'); c.cart.bars++; }
     else if (id === 'pulley') { if (c.pulley && !at) return openDetail('pulley'); c.pulley = c.pulley || { adj: 0 }; }   // 初めは糸が水平になる高さ（ずらすと、糸が傾く・端の止めにこすれる）
@@ -473,12 +473,11 @@
     if (kind === 'cart') {
       T.textContent = 'スマートカート（上から見た図）';
       B.innerHTML = `<canvas id="cvTop" class="topview"></canvas>
-        <div class="lprow">${btn('lpTurn', '向きを変える')}${btn('lpBarM', 'おもりを 1 個降ろす')}${btn('lpPow', c.cart.power ? '電源を切る' : '電源を入れる')}</div>
+        <div class="lprow">${btn('lpTurn', '向きを変える')}${btn('lpBarM', 'おもりを 1 個降ろす')}</div>
         <p class="lpnote">車輪を押すと、養生テープを巻く・はがすができます。</p>`;
       drawTop(); $('cvTop').onclick = e => tapTop(e);
       $('lpTurn').onclick = () => { c.cart.rev = !c.cart.rev; clampCart(); persist(); drawTop(); };
       $('lpBarM').onclick = () => { if (c.cart.bars > 0) c.cart.bars--; persist(); drawTop(); renderTray(); };
-      $('lpPow').onclick = () => { c.cart.power = !c.cart.power; if (!c.cart.power && connected) disconnect('カートの電源が切れたため、接続が切れました。'); $('lpPow').textContent = c.cart.power ? '電源を切る' : '電源を入れる'; persist(); drawTop(); };
       $('lpRemove').onclick = () => { if (connected) disconnect(''); c.cart = null; c.string = null; c.weights = []; resetPh(); closeDetail(); };
     } else if (kind === 'pulley') {
       T.textContent = '滑車の高さ';
@@ -870,47 +869,34 @@
   cv.addEventListener('wheel', e => { e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, WX(e.clientX - r.left), WY(e.clientY - r.top)); }, { passive: false });
 
   /* ---------------- 下の帯のボタン ---------------- */
-  $('bRec').onclick = () => $('btnRec').click();   // 未接続なら、接続の画面が出る（下の needConnect）
+  $('bRec').onclick = () => $('btnRec').click();   // カートがなければ、知らせて始めない（下の btnRec）
   $('bZero').onclick = () => $('btnZero').click();
   // 手を放す：放すたびに、摩擦の大きさが少し変わる（同じように組んでも、毎回まったく同じにはならない）
   $('bRelease').onclick = () => { if (!st().cart) return; ph.held = false; ph.caught = false; ph.catching = false; ph.pull = null; ph.a = 0; ph.runK = 1 + nz(0.03); };
   // 受け止める：右の端の手が待ち構えている（手の位置は指で動かす）。走っているカートを押しても、その場でつかむ
   $('tRuler').onclick = toggleRuler; $('tProt').onclick = toggleProt; $('tScale').onclick = openScale;
-  // 接続：番号がカートのラベルと同じで、カートの電源が入っているときだけ一覧に出る
-  // ホームから接続するときは、どのプリントの実験台のカートでもよい（同じ 1 台のカートなので）
-  const powered = () => document.body.dataset.v === 'meas' ? !!(st().cart && st().cart.power) : Object.values(ST).some(b => b.cart && b.cart.power);
-  const chEmpty = document.createElement('div'); chEmpty.className = 'ch-empty'; document.querySelector('#ovChooser .ch-list').appendChild(chEmpty);
-  window.startConnect = function () {
-    const ok = powered() && S.cart === KIT.cartNo;
-    $('chName').textContent = `Smart Cart ${KIT.cartNo}`; $('chItem').style.display = ok ? '' : 'none';
-    chEmpty.style.display = ok ? 'none' : '';
-    chEmpty.innerHTML = '<b>カートが見つかりません。</b><ul><li>実験台にカートを置き、電源を入れましたか</li><li>入力した番号は、カートのラベルの番号と同じですか</li></ul>';
-    $('ovChooser').classList.add('show');
-  };
-  // 実験台から接続する：カートの番号を入れて「接続」（ホームに戻らなくてよい）
-  function openConnect() {
-    $('lpT').textContent = 'カートと接続';
-    $('lpB').innerHTML = `<p class="lpnote">カートのラベルに書かれた 6 桁の番号を入力してください。番号は、実験台のカートを押すと見えます。</p>
-      <input id="lpCart" class="lpcart" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="000-000" value="${S.cart || (TEACHER ? KIT.cartNo : '')}">`;
-    $('lpF').innerHTML = '<button class="btn" id="lpCancel">キャンセル</button><span class="spacer"></span><button class="save" id="lpConn">接続</button>';
-    const inp = $('lpCart');
-    inp.oninput = () => { const d = toHalf(inp.value).replace(/\D/g, '').slice(0, 6); inp.value = d.length > 3 ? d.slice(0, 3) + '-' + d.slice(3) : d; };
-    $('lpCancel').onclick = closeDetail;
-    $('lpConn').onclick = () => {
-      if (!/^\d{3}-\d{3}$/.test(inp.value)) { toast('カート番号を 6 桁で入力してください。'); return; }
-      S.cart = inp.value; save(); $('inCart').value = S.cart; closeDetail(); refreshConnect(); startConnect();
-    };
-    detail = { kind: 'connect' }; pop.classList.add('show'); setTimeout(() => inp.focus(), 50);
+  // 接続：IBE では電源・接続の操作はしない。実験台にカートを置いた時点で、電源が入って接続できているものとする
+  // （先生「スマートカートを置いた時点で、接続は完了しているものとしてください。トップページも同様に」）
+  // 片付けると接続も切れる（キャリブレーションもやり直し）。毎フレーム syncConn で合わせる
+  function syncConn() {
+    if (document.body.dataset.v !== 'meas' || recording) return;
+    const cart = st().cart;
+    if (cart && !cart.power) { cart.power = true; persist(); }   // 前の版で電源を切ったまま保存したカート
+    if (cart && !connected) { S.cart = KIT.cartNo; save(); connected = true; refreshConnect(); }
+    else if (!cart && connected) disconnect('');
   }
-  const needConnect = () => { if (!connected && !recording) { openConnect(); return true; } return false; };
+  window.startConnect = () => {};   // 測定画面の「接続」の流れは使わない
+  $('inCart').closest('.panel').classList.add('cartpanel');   // ホームのカート番号と接続の欄（lab.css で隠す）
   // 測定そのものができないとき（カートが実験台にない）は、始めずに知らせる。結果がおかしくなるだけのものは測らせて、終わってから知らせる（下の diagnose）
   const recOrig = $('btnRec').onclick; $('btnRec').onclick = () => {
-    if (!recording && connected && !st().cart) return popup('カートがありません', 'この実験台にカートが置かれていません。道具箱からカートを運んで置いてください。', () => {});
-    if (!needConnect()) recOrig();
+    syncConn();
+    if (!recording && !st().cart) return popup('カートがありません', 'この実験台にカートが置かれていません。道具箱からカートを運んで置いてください。', () => {});
+    recOrig();
   };
-  $('pillMeas').onclick = () => needConnect();
-  document.querySelector('#ovChooser .ch-h').innerHTML = 'カートを選んでください<small>（電源が入っていて、近くにあるカートが出ます）</small>';
-  $('btnShake').textContent = 'カートを動かした';
+  $('pillMeas').onclick = null;
+  // 使い方（ホームの「?」）：カート番号と接続の手順を除く
+  $('btnHelp').onclick = () => popup('使い方',
+    '1. クラス・番号を入れる\n2. プリントを選ぶ\n3. 実験台で、道具箱から器具を運んで装置を組む\n4. キャリブレーション\n5. 測定開始 → 手を放す → 停止\n6. 「グラフ」の画面で「終わり」のバーを動かす\n7. 画像を保存', () => { S.seen = {}; save(); });
   // プリントを開いたら実験台から
   const _open = window.openPrint;
   window.openPrint = function (no) { _open(no); resetPh(); renderTray(); setPane('bench'); clampCart(); setTimeout(intro, 300); };
@@ -928,6 +914,7 @@
   function loop(now) {
     let dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (document.body.dataset.v === 'meas') {
+      syncConn();
       const H = 0.0005; let n = Math.round(dt / H);
       while (n-- > 0) {
         step(H);
@@ -1030,7 +1017,6 @@
   $('gpGo').onclick = e => { e.stopPropagation(); setPane('graph'); };
   $('gpMin').onclick = e => { e.stopPropagation(); const m = $('gpanel').classList.toggle('min'); $('gpMin').textContent = m ? '＋' : '－'; gSig = ''; };
   let gpDragAt = 0;   // 小窓を動かした直後の「押した」は、接続の画面を出さない
-  $('gpHead').addEventListener('click', () => { if (performance.now() - gpDragAt > 300) needConnect(); });
   // 小窓（float）：見出しを持って動かす、右下の角で大きさを変える
   (() => {
     const p = $('gpanel'); let d = null;
@@ -1047,7 +1033,7 @@
     $('bRecT').textContent = recording ? '停止' : '測定開始'; $('bRec').classList.toggle('on', !!recording);
     $('bZeroOk').textContent = zeroedAt ? '✓' : ''; $('bZero').disabled = !connected || !!recording; $('bZero').style.display = usesForce() ? '' : 'none';
     $('bRelease').disabled = !st().cart || !ph.held;
-    $('ipadDot').className = connected ? 'dot' : 'dot off'; $('ipadTxt').textContent = connected ? (recording ? '測定中' : `${KIT.cartNo} に接続`) : '未接続（押すと接続）';
+    $('ipadDot').className = connected ? 'dot' : 'dot off'; $('ipadDot').hidden = connected && !recording; $('ipadTxt').textContent = recording ? '測定中' : connected ? '' : 'カートが置かれていません';
   }
   addEventListener('resize', () => { if (document.body.dataset.pane === 'bench') fit(); });
 

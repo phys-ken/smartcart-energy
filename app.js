@@ -498,7 +498,8 @@ function redraw() {
   if (!tr.T.length && !recording) {
     const g = a.g, cx = a.w / 2, cy = a.h * 0.45;
     g.fillStyle = '#5e6670'; g.font = '700 20px "BIZ UDPGothic","Hiragino Sans",sans-serif'; g.textAlign = 'center';
-    g.fillText(connected ? '' : '未接続', cx, cy); g.textAlign = 'left';
+    // 半オンライン実験は接続の操作がない（実験台にカートを置けば接続済み）
+    g.fillText(connected ? '' : window.LAB ? 'カートが置かれていません' : '未接続', cx, cy); g.textAlign = 'left';
   }
   // 範囲の決め方の案内（バーを 2 回動かすまではグラフの上に大きく出す）
   if (tr.T.length && !recording && tr.sel && tr.decided === false && !learned('range')) {
@@ -819,6 +820,8 @@ $('btnDownload').onclick = async () => {
   if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { return; } }
   else { const a = document.createElement('a'); a.href = lastImg.url; a.download = name; a.click(); }
   $('ovImage').classList.remove('show');
+  // 半オンライン実験は接続を扱わないので切らない（切ると、実験台のカートですぐつながり直し、キャリブレーションだけが消える）
+  if (window.LAB) return popup('保存しました', '写真アプリに保存しました。');
   disconnect();
   popup('保存しました', '写真アプリに保存しました。\nカートとの接続を切りました。');
 };

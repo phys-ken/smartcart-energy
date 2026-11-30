@@ -2,6 +2,10 @@
 body.labmode #banner{background:#e9eef4;color:#2a3a4c}
 body.labmode #banner b{background:#2a3a4c;color:#fff;border-radius:3px;padding:0 6px;margin-left:4px}
 
+/* 電源・接続は扱わない（実験台にカートを置いた時点で接続済み）：ホームのカート番号と接続、上の帯の接続の札を出さない */
+body.labmode .cartpanel,body.labmode #pillHome,body.labmode #pillMeas{display:none!important}
+.gp-h .dot[hidden]{display:none}
+
 /* 実験台／グラフの切り替え */
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:none}
 .seg button{border:0;background:#fff;min-height:40px;padding:0 18px;font-size:15px;font-weight:700;color:var(--sub)}
