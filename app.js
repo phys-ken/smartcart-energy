@@ -32,9 +32,26 @@ function bindInput(el, key, norm) {
   el.value = S[key];
   el.addEventListener('input', () => { const v = norm(el.value); if (v !== el.value) el.value = v; S[key] = v.trim(); save(); refreshConnect(); });
 }
-bindInput($('inClass'), 'cls', v => toHalf(v).replace(/\s+/g, '').toUpperCase());
-bindInput($('inNo'), 'no', v => toHalf(v).replace(/\D/g, ''));
-bindInput($('inGroup'), 'grp', v => toHalf(v).replace(/\s+/g, ''));
+const WHO = [['inClass', 'wClass', 'cls', 'クラス', 6, '', v => toHalf(v).replace(/\s+/g, '').toUpperCase()],
+  ['inNo', 'wNo', 'no', '出席番号', 3, '', v => toHalf(v).replace(/\D/g, '')],
+  ['inGroup', 'wGroup', 'grp', '班', 3, '任意', v => toHalf(v).replace(/\s+/g, '')]];
+WHO.forEach(([id, , key, , , , norm]) => bindInput($(id), key, norm));
+// 測定画面の上の「クラス・出席番号」を押すと、その場で入れ直せる（ホームの入力欄と同じ値）
+const ovWho = document.createElement('div'); ovWho.className = 'ov'; ovWho.setAttribute('role', 'dialog'); ovWho.setAttribute('aria-modal', 'true');
+ovWho.innerHTML = `<div class="pop wpop"><h3>クラス・出席番号</h3>${WHO.map(([, w, , lab, max, ph]) =>
+  `<label class="field"><span class="lab">${lab}</span><input id="${w}" maxlength="${max}" autocomplete="off"${w === 'wNo' ? ' inputmode="numeric"' : ''}${ph ? ` placeholder="${ph}"` : ''}></label>`).join('')}
+  <div class="pop-foot"><button class="save" id="wOk">閉じる</button></div></div>`;
+document.body.appendChild(ovWho);
+WHO.forEach(([id, w, key, , , , norm]) => $(w).addEventListener('input', () => {
+  const el = $(w), v = norm(el.value); if (v !== el.value) el.value = v; S[key] = v.trim(); $(id).value = S[key]; save(); refreshConnect();
+}));
+$('who').setAttribute('role', 'button'); $('who').tabIndex = 0;
+$('who').onclick = () => {
+  WHO.forEach(([, w, key]) => { $(w).value = S[key]; }); ovWho.classList.add('show');
+  const first = WHO.find(([, , key]) => key !== 'grp' && !S[key]); $(first ? first[1] : 'wClass').focus();
+};
+$('wOk').onclick = () => ovWho.classList.remove('show');
+ovWho.addEventListener('keydown', e => { if (e.key === 'Enter') ovWho.classList.remove('show'); });
 bindInput($('inCart'), 'cart', v => { const d = toHalf(v).replace(/\D/g, '').slice(0, 6); return d.length > 3 ? d.slice(0, 3) + '-' + d.slice(3) : d; });
 const cartOk = () => /^\d{3}-\d{3}$/.test(S.cart);
 function refreshConnect() {
@@ -45,7 +62,9 @@ function refreshConnect() {
   $('pillText').textContent = connected ? `${S.cart} ・ ${RATE} Hz` : '未接続';
   $('pillMeas').querySelector('.dot').className = connected ? 'dot' : 'dot off';
   const who = [['クラス', S.cls], ['番号', S.no], ['班', S.grp]].filter(([, v]) => v).map(([k, v]) => `${k}<b>${esc(v)}</b>`).join('');
-  $('who').innerHTML = who || '<span style="color:var(--rec)">番号未入力</span>';
+  const miss = [!S.cls && 'クラス', !S.no && '出席番号'].filter(Boolean);
+  $('who').innerHTML = who + (miss.length ? `<span class="wmiss">${miss.join('・')}未入力</span>` : '');
+  $('who').classList.toggle('miss', miss.length > 0);
   updateTool();
   if (typeof mapFX !== 'undefined') redraw(); // 空のグラフの案内（接続の有無）を更新
 }
@@ -106,10 +125,34 @@ function updateZero() {
   $('btnZero').disabled = !connected || !!recording;
 }
 // キャリブレーション：確認のポップアップ → 「キャリブレーション実行」（本番：その時の力を 0.3 秒平均して差し引く）
+const ZERO_CHECK = '力センサーに何もついていないことを確認してください。\nスマートカートを平らな面に置いてください。';
 function calibrate(after) {
-  popup('キャリブレーション', '力センサーに何もついていないことを確認してください。\nスマートカートを平らな面に置いてください。', () => {
-    zeroedAt = new Date(); window.LAB && LAB.zero(true); updateZero(); toast('力センサーのキャリブレーションを実施しました。'); after && after();
-  }, { ok: 'キャリブレーションを実施する', alt: ['キャンセル', () => {}] });
+  popup('キャリブレーション', ZERO_CHECK, () => runZero(after), { ok: 'キャリブレーションを実施する', alt: ['キャンセル', () => {}] });
+}
+// 0 に合わせるようす：力センサーの今の値を少しの間測り（バー）、その値を引いて 0.00 N になるところを見せる
+const ovZero = document.createElement('div'); ovZero.className = 'ov'; ovZero.setAttribute('role', 'dialog'); ovZero.setAttribute('aria-modal', 'true');
+ovZero.innerHTML = '<div class="pop zpop"><h3>キャリブレーション</h3><div class="zread"><span id="zVal">0.00</span> N</div><div class="zbar"><i id="zBar"></i></div><p id="zMsg"></p></div>';
+document.body.appendChild(ovZero);
+function runZero(after) {
+  // 半オンライン実験は実験台の力センサーの値。実機の通信はまだないので、ここでは仮の値
+  const off = 0.03 + Math.random() * 0.05, jit = () => 0.004 * (Math.random() - 0.5);
+  let zeroed = false; const read = () => window.LAB ? LAB.reading() : (zeroed ? 0 : off) + jit();
+  const f2 = v => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);   // −0.00 と出さない
+  const val = $('zVal'), bar = $('zBar'), msg = $('zMsg'), T1 = 900, T2 = 1300, T3 = 2100;
+  msg.textContent = '力センサーの値を測っています'; msg.classList.remove('ok'); bar.style.width = '0%';
+  ovZero.classList.add('show');
+  let t0 = null, from = 0, done = false;
+  const tick = now => {
+    if (t0 == null) t0 = now; const t = now - t0;
+    if (t < T1) { bar.style.width = (100 * t / T1).toFixed(1) + '%'; from = read(); val.textContent = f2(from); }
+    else {
+      if (!done) { done = true; bar.style.width = '100%'; zeroed = true; zeroedAt = new Date(); window.LAB && LAB.zero(true); updateZero(); msg.textContent = '0 に合わせています'; }
+      if (t < T2) { const k = (t - T1) / (T2 - T1), e = 1 - (1 - k) ** 3; val.textContent = f2(from * (1 - e) + read() * e); }
+      else { val.textContent = f2(read()); msg.textContent = '0 に合わせました'; msg.classList.add('ok'); }
+    }
+    if (t < T3) requestAnimationFrame(tick); else { ovZero.classList.remove('show'); after && after(); }
+  };
+  requestAnimationFrame(tick);
 }
 $('btnZero').onclick = () => calibrate();
 
@@ -192,7 +235,8 @@ $('btnRec').onclick = () => {
   if (recording) return stopRec();
   if (!connected) { if (cartOk()) startConnect(); else toast('カート番号が入力されていません。'); return; }
   if (usesForce() && !zeroedAt && !zeroSkipped) { // 力センサーを使うプリントで、接続してから一度もキャリブレーションしていないときだけ聞く
-    return popup('キャリブレーション', '力センサーのキャリブレーションが実施されていません。', () => calibrate(),
+    // 確認はこの 1 回だけ（続けて同じ形の確認を出すと、2 回目を読まずに押してしまう）
+    return popup('キャリブレーションがまだです', '力センサーのキャリブレーションが実施されていません。\n' + ZERO_CHECK, () => runZero(),
       { ok: 'キャリブレーションを実施する', alt: ['このまま測定する', () => { zeroSkipped = true; startRec(); }] });
   }
   startRec();

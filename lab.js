@@ -114,6 +114,15 @@
   function step(h) {
     const c = st(), cart = c.cart; if (!cart) return;
     ph.t += h;
+    // 手で動かす：指の位置へ、手で動かせる速さ（最大 1.5 m/s）でなめらかに追いつく
+    //  （指の位置へ一気に飛ばすと、v–t に実物ではありえない速さ（10 m/s 以上）が出る）
+    if (ph.dragTo != null) {
+      const ds = ph.dragTo - cart.s, mv = Math.sign(ds) * Math.min(Math.abs(ds), Math.min(1.5, Math.abs(ds) / 0.05) * h), s1 = cart.s + mv;
+      const g = stringGeo(s1);
+      if (g && g.tooShort && s1 < cart.s) ph.dragTo = ph.dragging ? cart.s : null;
+      else { if (!cart.tapeF) ph.enc += hookDir() * mv; cart.s = s1; }
+      if (Math.abs(ds) < 1e-5 && !ph.dragging) { ph.dragTo = null; persist(); }
+    }
     const m = cartMass(), M = wMass(), th = theta(), sin = Math.sin(th), cos = Math.cos(th);
     const g0 = stringGeo(cart.s), taut = !!(g0 && g0.taut);
     // 糸の傾き：フック（向きが逆ならカートの上の角）から滑車までの糸と、レールとの角 φ
@@ -215,6 +224,7 @@
     const still = 'カートが動きませんでした（速さがずっと 0 m/s）。実験台のカートのまわりを確かめてください。';
     if (!cart) return null;
     if (R.movingAtStart) return { k: 'early-release', at: 'cart', sym: '測定を始めたとき、カートはもう動いていました。グラフの始めを見てください。', ans: '先に「測定開始」を押し、それから「手を放す」を押してください。カートは、放す位置に戻してから測ります。' };
+    if (!R.rel && R.move >= 0.01) return { k: 'byhand', at: 'release', sym: 'カートを手で持ったまま動かしていました。手を放したあとの動きは記録されていません。', ans: 'カートを放す位置に置いて「測定開始」を押し、それから「手を放す」を押してください。測定中は、カートを手で動かしません。' };
     if (!R.rel) return { k: 'norelease', at: 'release', sym: still, ans: '「手を放す」を押していません。測定を始めてから、「手を放す」を押してください。' };
     if (pull) {
       const sym = force ? flat : still;
@@ -268,11 +278,12 @@
       rec = null; gSig = '';
     },
     // キャリブレーション：力センサーに何かかかったまま行うと、その力も 0 にしてしまう（zeroBad）
+    reading: () => st().cart ? rawForce() - sensorZero : 0,   // 今の力センサーの値（キャリブレーションのようすを見せる）
     zero(on) { sensorZero = on ? rawForce() : 0; zeroBad = on && Math.abs(forceTrue()) > 0.05; },
     // この画面の回に、先生用の「装置を組む」で組んだ装置で測った回があるか（画像の枠の下と QR の SK2VT.）
     teacherBuilt: () => (S.trials[printNo] || []).some(t => t.tb),
     cartNo: () => KIT.cartNo,
-    _dbg: { st, ph, KIT, stringGeo, cartMass, wMass }, // 動作確認用
+    _dbg: { st, ph, KIT, stringGeo, cartMass, wMass, cartScr: () => { const p = local(st().cart.s, 0, 0.03), r = cv.getBoundingClientRect(); return [r.left + SX(p.x), r.top + SY(p.y)]; } }, // 動作確認用
   };
 
   /* ---------------- 画面（実験台）を差し込む ---------------- */
@@ -832,7 +843,7 @@
     if (h.k === 'cart' && c.cart) { // 手で持って動かす（放す位置を決める）。糸が張っていれば、おもりも動く
       ph.caught = false;   // 受け止めた手を離して、後ろから持ちかえる
       const s1 = Math.min(sHand(), Math.max(sMin(), sAt(wx, wy)));
-      const g = stringGeo(s1); if (!(g && g.tooShort && s1 < c.cart.s)) { if (!c.cart.tapeF) ph.enc += hookDir() * (s1 - c.cart.s); c.cart.s = s1; }
+      ph.dragTo = s1; ph.dragging = true; // 実際に動かすのは step（指の位置へ、手の速さで追いつく）
       ph.tMove = ph.t;
     } else if (h.k === 'hook') { ph.pull.s = sAt(wx, wy); }
     else if (h.k === 'pulley' && !rec) { // 滑車を上下に動かして高さを合わせる
@@ -853,6 +864,7 @@
     if (!drag || drag.id !== e.pointerId) return;
     const h = drag.h;
     if (h && h.k === 'hook') ph.pull = null;
+    if (h && h.k === 'cart') ph.dragging = false;
     if (!drag.moved && h) {
       if (['cart', 'pulley', 'string', 'weight', 'books', 'cushion'].includes(h.k) && !rec) openDetail(h.k);
       else if (h.k === 'mark') openDetail('mark', h.i);
@@ -872,7 +884,7 @@
   $('bRec').onclick = () => $('btnRec').click();   // カートがなければ、知らせて始めない（下の btnRec）
   $('bZero').onclick = () => $('btnZero').click();
   // 手を放す：放すたびに、摩擦の大きさが少し変わる（同じように組んでも、毎回まったく同じにはならない）
-  $('bRelease').onclick = () => { if (!st().cart) return; ph.held = false; ph.caught = false; ph.catching = false; ph.pull = null; ph.a = 0; ph.runK = 1 + nz(0.03); };
+  $('bRelease').onclick = () => { if (!st().cart) return; if (ph.dragTo != null) { ph.dragTo = null; ph.dragging = false; persist(); } ph.held = false; ph.caught = false; ph.catching = false; ph.pull = null; ph.a = 0; ph.runK = 1 + nz(0.03); };
   // 受け止める：右の端の手が待ち構えている（手の位置は指で動かす）。走っているカートを押しても、その場でつかむ
   $('tRuler').onclick = toggleRuler; $('tProt').onclick = toggleProt; $('tScale').onclick = openScale;
   // 接続：IBE では電源・接続の操作はしない。実験台にカートを置いた時点で、電源が入って接続できているものとする
