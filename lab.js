@@ -20,7 +20,7 @@
   const COUNT = 0.09895 / 816; // 前輪の回転を数える 1 目盛り（m）
 
   /* ---------------- 保存（実験台の状態と、器具ごとの「本当の値」） ---------------- */
-  const KEY = 'energy-lab.bench.v1';
+  const KEY = 'energy-lab.bench.v1' + (TEACHER ? '.teacher' : '');   // 先生用は生徒用と別に保存（app.js の KEY と同じ）
   const rnd = (a, b) => a + Math.random() * (b - a);
   const L0 = JSON.parse(localStorage.getItem(KEY) || 'null') || {};
   // 器具の本当の値は端末ごとに 1 回だけ決める（毎回変わると、班の値と比べられない）
@@ -272,7 +272,7 @@
       tr.tb = !!st().built || undefined;   // 先生用で組んだ装置で測った回
       const cart = st().cart;
       const d = { s0: cart ? cart.s : 0, move: 0, crash0: ph.crash, movingAtStart: !ph.held && Math.abs(ph.v) > 0.01, caughtAtStart: ph.caught, zeroBad };
-      rec = { tr, onTick, n: 0, acc: 0, enc0: ph.enc, lastX: null, ticks: 0, d }; sample(); },
+      rec = { tr, onTick, n: 0, acc: 0, enc0: ph.enc, lastX: null, ticks: 0, d }; sample(); setTimeout(coachRelease, 250); },
     end() {   // 停止しても実験台のまま（グラフは実験台の画面でも見える。分析は「グラフ」の画面で）
       if (rec) { rec.d.cut = !ph.held && Math.abs(ph.v) > 0.02; const R = rec.d; rec = null; report(R); }
       rec = null; gSig = '';
@@ -289,9 +289,15 @@
   /* ---------------- 画面（実験台）を差し込む ---------------- */
   const $ = id => document.getElementById(id);
   document.body.classList.add('labmode'); // 「lab」は style.css の入力欄の見出しの名前と重なるので使わない
-  $('banner').innerHTML = `半オンライン実験（シミュレーション）${TEACHER ? '　<b>先生用</b>' : ''}　<button id="btnReset" class="linkbtn">記録と実験台を初めの状態に戻す</button>`;
+  $('banner').innerHTML = `半オンライン実験（シミュレーション）${TEACHER ? '　<b>先生用</b>　<button id="btnStuLink" class="linkbtn">生徒用のリンクをコピー</button>' : ''}　<button id="btnReset" class="linkbtn">記録と実験台を初めの状態に戻す</button>`;
+  // 生徒に渡すリンク：今のページから ?teacher を除いたもの（先生用で試したあと、そのまま欠席者に渡せる）
+  if (TEACHER) $('btnStuLink').onclick = () => {
+    const u = location.origin + location.pathname, done = () => toast('生徒用のリンクをコピーしました。');
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(u).then(done, () => popup('生徒用のリンク', u));
+    else popup('生徒用のリンク', u);
+  };
   $('btnReset').onclick = () => popup('初めの状態に戻す', 'この端末の測定データと実験台をすべて消します。\n消したデータは元に戻せません。', () => {
-    localStorage.removeItem('energy-lab.v1'); localStorage.removeItem(KEY); location.reload();
+    localStorage.removeItem(TEACHER ? 'energy-lab.v1.teacher' : 'energy-lab.v1'); localStorage.removeItem(KEY); location.reload();
   }, { ok: '消す', alt: ['キャンセル', () => {}], danger: true });
   // 上の帯に「実験台／グラフ」の切り替え
   const seg = document.createElement('div'); seg.className = 'seg'; seg.id = 'paneSeg';
@@ -444,7 +450,7 @@
     b.onpointerup = end; b.onpointercancel = end;
   }
   // 先生用：プリントの手順どおりの装置を一度に組む（キャリブレーションは測定画面で行う）
-  function build() {
+  function build(quiet) {
     if (rec) return;
     const c = ST[printNo] = blank();
     if (printNo === 2) {
@@ -463,7 +469,7 @@
     }
     // built：この装置で測った回は、画像と QR に「先生用で組んだ装置」と残す（器具を動かしても、全部片づけるまで消えない）
     c.built = true;
-    resetPh(); persist(); renderTray(); say('装置を組みました。');
+    resetPh(); persist(); renderTray(); if (quiet !== true) say('装置を組みました。');
   }
   function clampCart() {
     const c = st(); if (!c.cart) return;
@@ -911,14 +917,31 @@
     '1. クラス・番号を入れる\n2. プリントを選ぶ\n3. 実験台で、道具箱から器具を運んで装置を組む\n4. キャリブレーション\n5. 測定開始 → 手を放す → 停止\n6. 「グラフ」の画面で「終わり」のバーを動かす\n7. 画像を保存', () => { S.seen = {}; save(); });
   // プリントを開いたら実験台から
   const _open = window.openPrint;
-  window.openPrint = function (no) { _open(no); resetPh(); renderTray(); setPane('bench'); clampCart(); setTimeout(intro, 300); };
-  // 初めて実験台を開いたときだけ、触る所を 3 か所順に指す（プリントをまたいで覚える。あとはヒントのボタンで足りる）
+  window.openPrint = function (no) {
+    _open(no); resetPh();
+    // 先生用：そのプリントを初めて開いたときは、装置を組んだ状態から（全部片づけたあとは、開き直しても組み直さない）
+    if (TEACHER && !st().cart && !S.seen['tbuilt' + no]) { S.seen['tbuilt' + no] = true; save(); build(true); }
+    renderTray(); setPane('bench'); clampCart(); setTimeout(intro, 300);
+  };
+  // 初めて実験台を開いたときだけ、触る所を順に指す（プリントをまたいで覚える。あとはヒントのボタンで足りる）
+  //  道具箱とグラフの切り替えは、あとから足したので別に覚える（前の案内を見た人にも、これだけは出す）
   function intro() {
-    if (S.seen.labIntro || document.body.dataset.pane !== 'bench') return;
-    if (document.body.dataset.lay === 'tab') { const b = document.querySelector('#ltabs button[data-t=tray]'); if (b) b.click(); }
-    coach($('tray'), '道具箱', '器具を押すと、実験台に置かれます。指で運んで、置く所を選ぶこともできます。', () =>
-      coach($('cvBench'), '実験台', '置いた器具を押すと、拡大して調整できます。カートや手などは、指で動かせます。', () =>
-        coach($('btnHint'), 'ヒント', '何を触ればよいかわからないときは、ここを押します。触れる所が光ります。', () => { S.seen.labIntro = true; save(); })));
+    if (document.body.dataset.pane !== 'bench' || $('coach').classList.contains('show')) return;
+    const tabs = document.body.dataset.lay === 'tab' && document.getElementById('ltabs');
+    const steps = [];
+    if (!S.seen.labIntro) steps.push([$('tray'), '道具箱', '器具を押すと、実験台に置かれます。指で運んで、置く所を選ぶこともできます。', () => { const b = tabs && tabs.querySelector('button[data-t=tray]'); if (b) b.click(); }]);
+    if (tabs && !S.seen.labTabs) steps.push([tabs, '道具箱とグラフ', 'ここで、道具箱とグラフを切り替えます。測定を始めると、グラフに切り替わります。器具を運ぶときは、道具箱に戻します。', null, 'labTabs']);
+    if (!S.seen.labIntro) steps.push([$('cvBench'), '実験台', '置いた器具を押すと、拡大して調整できます。カートや手などは、指で動かせます。'],
+      [$('btnHint'), 'ヒント', '何を触ればよいかわからないときは、ここを押します。触れる所が光ります。', null, 'labIntro']);
+    const next = k => { if (k >= steps.length) return; const [el, t, b, pre, key] = steps[k]; if (pre) pre();
+      coach(el, t, b, () => { if (key) { S.seen[key] = true; save(); } next(k + 1); }); };
+    next(0);
+  }
+  // 初めて測定を始めたときだけ、「手を放す」を指す（どのプリントが最初でも）
+  function coachRelease() {
+    const b = $('bRelease');
+    if (S.seen.coachRelease || !b || !b.offsetParent || document.body.dataset.pane !== 'bench') return;
+    coach(b, '手を放す', '測定が始まりました。ここを押すと、カートから手を放します。カートが止まったら「停止」を押します。', () => { S.seen.coachRelease = true; save(); });
   }
 
   /* ---------------- 動かす（画面の書き換えごと） ---------------- */

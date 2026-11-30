@@ -16,9 +16,12 @@ const PRINTS = [
 const COLORS = { F: '#c2410c', v: '#1e5bc6', x: '#2e7d4f', T: '#7a3fb0' };
 
 /* ---------------- 保存 ---------------- */
-const KEY = 'energy-lab.v1';
+// 先生用（?teacher）は、生徒用と別の所に保存する（同じ端末で生徒用を開いても、先生の記録や「教員 999」が出ない）
+const TEACH = (q => q.has('teacher') || q.get('mode') === 'teacher')(new URLSearchParams(location.search));
+const KEY = 'energy-lab.v1' + (TEACH ? '.teacher' : '');
 const S = Object.assign({ cls: '', no: '', grp: '', cart: '', trials: {}, seen: {} }, JSON.parse(localStorage.getItem(KEY) || '{}'));
-S.seen = S.seen || {}; // 一度見た案内（プリントをまたいで覚える）
+S.seen = S.seen || {}; // 一度見た案内（プリントをまたいで覚える）。「次から表示しない」にした確認も skip.〇〇 で覚える
+if (TEACH && !S.cls && !S.no) { S.cls = '教員'; S.no = '999'; } // 先生用は、入れなくても画像を保存できるように
 S.opt = Object.assign({ moveStart: false }, S.opt); // 設定（右上の歯車）
 // 操作ごとの回数（プリントをまたいで数える）。2 回やったら、その操作の案内は出さない
 const learned = op => ((S.seen.ops || {})[op] || 0) >= 2;
@@ -127,7 +130,7 @@ function updateZero() {
 // キャリブレーション：確認のポップアップ → 「キャリブレーション実行」（本番：その時の力を 0.3 秒平均して差し引く）
 const ZERO_CHECK = '力センサーに何もついていないことを確認してください。\nスマートカートを平らな面に置いてください。';
 function calibrate(after) {
-  popup('キャリブレーション', ZERO_CHECK, () => runZero(after), { ok: 'キャリブレーションを実施する', alt: ['キャンセル', () => {}] });
+  popup('キャリブレーション', ZERO_CHECK, () => runZero(after), { ok: 'キャリブレーションを実施する', alt: ['キャンセル', () => {}], skip: 'zeroCheck' });
 }
 // 0 に合わせるようす：力センサーの今の値を少しの間測り（バー）、その値を引いて 0.00 N になるところを見せる
 const ovZero = document.createElement('div'); ovZero.className = 'ov'; ovZero.setAttribute('role', 'dialog'); ovZero.setAttribute('aria-modal', 'true');
@@ -284,14 +287,19 @@ function stopRec() {
 
 /* ---------------- 自作のポップアップと注目（コーチマーク） ---------------- */
 // popup(題, 本文, OK のとき, { ok: 'ボタン名', alt: ['もう一つのボタン名', 押したとき] })
+//  opt.skip：「次から表示しない」を付ける（同じ確認がくり返し出るものだけ）。チェックして OK を押すと、次からは出さずに OK と同じことをする
+const popSkip = document.createElement('label'); popSkip.className = 'skipchk'; popSkip.hidden = true;
+popSkip.innerHTML = '<input type="checkbox" id="popSkip">次から表示しない'; $('popOk').parentElement.prepend(popSkip);
 function popup(title, body, done, opt = {}) {
+  if (opt.skip && S.seen['skip.' + opt.skip]) { done && done(); return; }
+  popSkip.hidden = !opt.skip; $('popSkip').checked = false;
   const ov = $('ovPop'); $('popTitle').textContent = title; $('popBody').textContent = body;
   $('popOk').textContent = opt.ok || 'わかりました';
   $('popOk').classList.toggle('danger', !!opt.danger); // 削除など、元に戻せない操作は赤
   const alt = $('popAlt'); alt.hidden = !opt.alt;
   if (opt.alt) { alt.textContent = opt.alt[0]; alt.onclick = () => { ov.classList.remove('show'); opt.alt[1](); }; }
   ov.classList.add('show'); (opt.danger ? alt : $('popOk')).focus(); // 元に戻せない操作では「キャンセル」を選んだ状態で開く
-  $('popOk').onclick = () => { ov.classList.remove('show'); done && done(); };
+  $('popOk').onclick = () => { ov.classList.remove('show'); if (opt.skip && $('popSkip').checked) { S.seen['skip.' + opt.skip] = true; save(); } done && done(); };
 }
 function coach(target, title, body, done) {
   $('coachTitle').textContent = title; $('coachBody').textContent = body;
@@ -865,9 +873,9 @@ $('btnDownload').onclick = async () => {
   else { const a = document.createElement('a'); a.href = lastImg.url; a.download = name; a.click(); }
   $('ovImage').classList.remove('show');
   // 半オンライン実験は接続を扱わないので切らない（切ると、実験台のカートですぐつながり直し、キャリブレーションだけが消える）
-  if (window.LAB) return popup('保存しました', '写真アプリに保存しました。');
+  if (window.LAB) return popup('保存しました', '写真アプリに保存しました。', null, { skip: 'saved' });
   disconnect();
-  popup('保存しました', '写真アプリに保存しました。\nカートとの接続を切りました。');
+  popup('保存しました', '写真アプリに保存しました。\nカートとの接続を切りました。', null, { skip: 'saved' });
 };
 
 /* ---------------- 小さな知らせ（元に戻す付き） ---------------- */

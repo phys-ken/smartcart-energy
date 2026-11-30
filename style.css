@@ -101,6 +101,9 @@ button:focus-visible,input:focus-visible{outline:3px solid #f2b705;outline-offse
 .pop h3,#coachCard h3{margin:0 0 8px;font-size:20px}
 .pop p,#coachCard p{margin:0;font-size:16px;line-height:1.7}
 .pop-foot{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+.pop-foot:has(.skipchk:not([hidden])){flex-wrap:wrap}
+.skipchk{flex-basis:100%;display:flex;align-items:center;gap:8px;font-size:15px;color:var(--sub);min-height:44px;cursor:pointer}
+.skipchk input{width:22px;height:22px;margin:0} .skipchk[hidden]{display:none}
 /* キャリブレーションのようす：力センサーの値が 0.00 N になるところ */
 .zpop{width:360px;text-align:center}
 .zread{font-size:22px;color:var(--sub);margin:6px 0 12px} .zread span{font-size:52px;font-weight:700;color:var(--F);font-variant-numeric:tabular-nums}
