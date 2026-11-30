@@ -220,18 +220,18 @@
   //  sym：起きたことと見る所（1 回目）、ans：原因と直し方（同じ失敗が 2 回続いたとき）、at：実験台で光らせる所
   function diagnose(R) {
     const c = st(), cart = c.cart, force = usesForce(), pull = printNo !== 2;
-    const flat = '力がほとんど変わりませんでした。糸とおもりのようすを、実験台で確かめてください。';
-    const still = 'カートが動きませんでした（速さがずっと 0 m/s）。実験台のカートのまわりを確かめてください。';
+    const flat = '力がほとんど変わりませんでした。実験台で、糸とおもりを確かめてください。';
+    const still = 'カートが動きませんでした（速さがずっと 0 m/s）。実験台で、カートのまわりを確かめてください。';
     if (!cart) return null;
     if (R.movingAtStart) return { k: 'early-release', at: 'cart', sym: '測定を始めたとき、カートはもう動いていました。グラフの始めを見てください。', ans: '先に「測定開始」を押し、それから「手を放す」を押してください。カートは、放す位置に戻してから測ります。' };
-    if (!R.rel && R.move >= 0.01) return { k: 'byhand', at: 'release', sym: 'カートを手で持ったまま動かしていました。手を放したあとの動きは記録されていません。', ans: 'カートを放す位置に置いて「測定開始」を押し、それから「手を放す」を押してください。測定中は、カートを手で動かしません。' };
+    if (!R.rel && R.move >= 0.01) return { k: 'byhand', at: 'release', sym: 'カートを手で持ったまま動かしていました。手を放したあとの動きは記録されていません。', ans: 'カートを放す位置に置いて「測定開始」を押し、それから「手を放す」を押してください。測定中は、カートを手で動かさないでください。' };
     if (!R.rel) return { k: 'norelease', at: 'release', sym: still, ans: '「手を放す」を押していません。測定を始めてから、「手を放す」を押してください。' };
     if (pull) {
       const sym = force ? flat : still;
       if (!c.pulley || !c.string) return { k: 'nostring', at: 'string', sym, ans: c.pulley ? '糸が結ばれていません。道具箱の糸を、カートのフックか滑車へ運んでください。' : '滑車と糸がありません。道具箱から滑車を机の右の端へ、糸をカートのフックへ運んでください。' };
       if (!ws().length) return { k: 'noweight', at: 'weight', sym, ans: 'おもりがつるされていません。道具箱のおもりを、糸の端（滑車の下）へ運んでください。' };
-      if (!R.taut) return { k: 'slack', at: 'weight', sym, ans: '糸がたるんでいて、おもりが床（クッション）に着いたままです。おもりのあたりを上へ動かして、糸を短くしてください。' };
-      if (cart.rev) return { k: 'rev', at: 'cart', sym: force ? '力がマイナスになりました。カートと糸のようすを確かめてください。' : 'カートの動きがおかしくなりました。カートと糸のようすを確かめてください。', ans: 'カートの向きが逆です。カートを押して「向きを変える」で、フックを滑車の側に向けてください。' };
+      if (!R.taut) return { k: 'slack', at: 'weight', sym, ans: '糸がたるんでいて、おもりが床（クッション）に着いたままです。おもりを指で上へ動かして、糸を短くしてください。' };
+      if (cart.rev) return { k: 'rev', at: 'cart', sym: force ? '力がマイナスになりました。実験台で、カートと糸を確かめてください。' : '速さがマイナスになりました。実験台で、カートと糸を確かめてください。', ans: 'カートの向きが逆です。カートを押して「向きを変える」で、フックを滑車の側に向けてください。' };
     }
     if (R.move < 0.01) {
       if (printNo === 2 && !c.books) return { k: 'flat', at: 'books', sym: still, ans: 'レールが傾いていません。道具箱の本を、レールの左の端の下へ運んでください。' };
@@ -255,13 +255,13 @@
     const d = diagnose(R), m = MISS[printNo];
     if (!d) { delete MISS[printNo]; } else MISS[printNo] = { k: d.k, n: m && m.k === d.k ? m.n + 1 : 1 };
     try { localStorage.setItem(MISS_KEY, JSON.stringify(MISS)); } catch (e) { /* 保存できない */ }
-    if (!d) return;
+    if (!d) return coachAnalysis();
     const second = MISS[printNo].n >= 2;
     // 測定のあとの案内（1 回目の測定・測定の切り替え）が出ていれば、閉じてから出す
     const busy = () => document.querySelector('.ov.show') || $('coach').classList.contains('show');
     const show = () => {
       if (busy()) return setTimeout(show, 300);
-      popup(second ? '測定がうまくいかない理由' : '測定のようす', second ? d.ans : d.sym, () => { setPane('bench'); focusOn(d.at); }, { ok: '実験台で確かめる' });
+      popup(second ? 'うまく測れない原因' : '測定の結果', second ? d.ans : d.sym, () => { setPane('bench'); focusOn(d.at); }, { ok: '実験台で確かめる' });
     };
     setTimeout(show, 50);
   }
@@ -273,7 +273,7 @@
       const cart = st().cart;
       const d = { s0: cart ? cart.s : 0, move: 0, crash0: ph.crash, movingAtStart: !ph.held && Math.abs(ph.v) > 0.01, caughtAtStart: ph.caught, zeroBad };
       rec = { tr, onTick, n: 0, acc: 0, enc0: ph.enc, lastX: null, ticks: 0, d }; sample(); setTimeout(coachRelease, 250); },
-    end() {   // 停止しても実験台のまま（グラフは実験台の画面でも見える。分析は「グラフ」の画面で）
+    end() {   // 停止しても実験台のまま（グラフは実験台の画面でも見える。分析は「分析」の画面で）
       if (rec) { rec.d.cut = !ph.held && Math.abs(ph.v) > 0.02; const R = rec.d; rec = null; report(R); }
       rec = null; gSig = '';
     },
@@ -301,7 +301,8 @@
   }, { ok: '消す', alt: ['キャンセル', () => {}], danger: true });
   // 上の帯に「実験台／グラフ」の切り替え
   const seg = document.createElement('div'); seg.className = 'seg'; seg.id = 'paneSeg';
-  seg.innerHTML = '<button data-p="bench">実験台</button><button data-p="graph">グラフ</button>';
+  // 「分析」：グラフの範囲を決めて値を読み、画像を保存する画面。左の列の「グラフ」（測定中に見るだけの小さいグラフ）と呼び分ける
+  seg.innerHTML = '<button data-p="bench">実験台</button><button data-p="graph">分析</button>';
   $('vMeas').querySelector('.bar .spacer').before(seg);
   seg.querySelectorAll('button').forEach(b => b.onclick = () => setPane(b.dataset.p));
   function setPane(p) {
@@ -313,7 +314,7 @@
     <div class="ltabs" id="ltabs"><button data-t="tray" class="on">道具箱</button><button data-t="graph">グラフ</button></div>
     <aside class="tray" id="tray"></aside>
     <section class="gpanel" id="gpanel">
-      <div class="gp-h" id="gpHead"><span id="ipadDot" class="dot off"></span><span id="ipadTxt">未接続</span><span class="spacer"></span><button class="gp-btn" id="gpMin" aria-label="小さくする">－</button><button class="gp-btn gp-go" id="gpGo">グラフ画面で分析</button></div>
+      <div class="gp-h" id="gpHead"><span id="ipadDot" class="dot off"></span><span id="ipadTxt">未接続</span><span class="spacer"></span><button class="gp-btn" id="gpMin" aria-label="小さくする">－</button><button class="gp-btn gp-go" id="gpGo">分析する</button></div>
       <div class="gp-body"><div class="gp-c gp-f"><span class="gp-t"><i style="background:var(--F)"></i>F–x</span><canvas id="gpA"></canvas></div><div class="gp-c"><span class="gp-t"><i style="background:var(--v)"></i>v–t</span><canvas id="gpB"></canvas></div></div>
       <span class="gp-grip" id="gpGrip" aria-hidden="true"></span>
     </section>
@@ -373,7 +374,7 @@
       sticker: c.cart && c.cart.sticker ? 0 : 1, tape: 6, fusen: 6 };
     [50, 100, 200].forEach(g => { left['w' + g] = W_STOCK - ws().filter(x => x === g).length; });
     const many = { bar: 1, book: 1, w50: 1, w100: 1, w200: 1 };   // 数を出す道具
-    $('tray').innerHTML = (TEACHER ? '<button class="build" id="bBuild">装置を組む</button>' : '') + '<div class="tray-h">道具箱<small>実験台へ運んで置く</small></div>'
+    $('tray').innerHTML = (TEACHER ? '<button class="build" id="bBuild">装置を組む</button>' : '') + '<div class="tray-h">押すか運ぶと、実験台に置けます</div>'
       + PARTS.map(p => `<button class="part ${left[p.id] > 0 ? '' : 'used'}" data-id="${p.id}">${ICON[p.id] || ''}<span>${p.name}</span>${many[p.id] ? `<em class="cnt">×${left[p.id]}</em>` : ''}</button>`).join('')
       + '<button class="part clear" id="bClear"><span>すべて片付ける</span></button>';
     $('tray').querySelectorAll('.part[data-id]').forEach(b => b.addEventListener('pointerdown', e => partDown(e, b)));
@@ -491,7 +492,7 @@
       T.textContent = 'スマートカート（上から見た図）';
       B.innerHTML = `<canvas id="cvTop" class="topview"></canvas>
         <div class="lprow">${btn('lpTurn', '向きを変える')}${btn('lpBarM', 'おもりを 1 個降ろす')}</div>
-        <p class="lpnote">車輪を押すと、養生テープを巻く・はがすができます。</p>`;
+        <p class="lpnote">車輪を押すと、養生テープを巻いたり、はがしたりできます。</p>`;
       drawTop(); $('cvTop').onclick = e => tapTop(e);
       $('lpTurn').onclick = () => { c.cart.rev = !c.cart.rev; clampCart(); persist(); drawTop(); };
       $('lpBarM').onclick = () => { if (c.cart.bars > 0) c.cart.bars--; persist(); drawTop(); renderTray(); };
@@ -908,13 +909,13 @@
   // 測定そのものができないとき（カートが実験台にない）は、始めずに知らせる。結果がおかしくなるだけのものは測らせて、終わってから知らせる（下の diagnose）
   const recOrig = $('btnRec').onclick; $('btnRec').onclick = () => {
     syncConn();
-    if (!recording && !st().cart) return popup('カートがありません', 'この実験台にカートが置かれていません。道具箱からカートを運んで置いてください。', () => {});
+    if (!recording && !st().cart) return popup('カートがありません', '実験台にカートが置かれていません。道具箱からカートを置いてください。', () => {});
     recOrig();
   };
   $('pillMeas').onclick = null;
   // 使い方（ホームの「?」）：カート番号と接続の手順を除く
   $('btnHelp').onclick = () => popup('使い方',
-    '1. クラス・番号を入れる\n2. プリントを選ぶ\n3. 実験台で、道具箱から器具を運んで装置を組む\n4. キャリブレーション\n5. 測定開始 → 手を放す → 停止\n6. 「グラフ」の画面で「終わり」のバーを動かす\n7. 画像を保存', () => { S.seen = {}; save(); });
+    '1. クラス・出席番号を入れる\n2. プリントを選ぶ\n3. 道具箱から器具を置いて、装置を組む\n4. キャリブレーション\n5. 測定開始 → 手を放す → 停止\n6. 「分析」で「終わり」のバーを動かす\n7. 画像を保存', () => { S.seen = {}; save(); });
   // プリントを開いたら実験台から
   const _open = window.openPrint;
   window.openPrint = function (no) {
@@ -929,19 +930,29 @@
     if (document.body.dataset.pane !== 'bench' || $('coach').classList.contains('show')) return;
     const tabs = document.body.dataset.lay === 'tab' && document.getElementById('ltabs');
     const steps = [];
-    if (!S.seen.labIntro) steps.push([$('tray'), '道具箱', '器具を押すと、実験台に置かれます。指で運んで、置く所を選ぶこともできます。', () => { const b = tabs && tabs.querySelector('button[data-t=tray]'); if (b) b.click(); }]);
-    if (tabs && !S.seen.labTabs) steps.push([tabs, '道具箱とグラフ', 'ここで、道具箱とグラフを切り替えます。測定を始めると、グラフに切り替わります。器具を運ぶときは、道具箱に戻します。', null, 'labTabs']);
-    if (!S.seen.labIntro) steps.push([$('cvBench'), '実験台', '置いた器具を押すと、拡大して調整できます。カートや手などは、指で動かせます。'],
-      [$('btnHint'), 'ヒント', '何を触ればよいかわからないときは、ここを押します。触れる所が光ります。', null, 'labIntro']);
+    if (!S.seen.labIntro) steps.push([$('tray'), '道具箱', '器具を押すと、実験台に置かれます。実験台へ指で運んで、置く所を選ぶこともできます。', () => { const b = tabs && tabs.querySelector('button[data-t=tray]'); if (b) b.click(); }]);
+    if (tabs && !S.seen.labTabs) steps.push([tabs, '道具箱とグラフ', '測定を始めると、ここに測定中のグラフが出ます。器具を置くときは「道具箱」に切り替えてください。', null, 'labTabs']);
+    if (!S.seen.labIntro) steps.push([$('cvBench'), '実験台', '置いた器具を押すと、拡大して調整できます。カートと受け止める手は、指で動かせます。'],
+      [$('btnHint'), 'ヒント', '押すと、実験台で触れる所が光ります。', null, 'labIntro']);
     const next = k => { if (k >= steps.length) return; const [el, t, b, pre, key] = steps[k]; if (pre) pre();
       coach(el, t, b, () => { if (key) { S.seen[key] = true; save(); } next(k + 1); }); };
     next(0);
+  }
+  // 初めてうまく測れたときだけ、上の「分析」を指す（左の列の「グラフ」は見るだけ。値を読むのは「分析」と分かるように）
+  function coachAnalysis() {
+    if (S.seen.coachAnalysis) return;
+    const go = () => {
+      if (document.querySelector('.ov.show') || $('coach').classList.contains('show')) return setTimeout(go, 300);
+      if (document.body.dataset.pane !== 'bench') return;   // もう「分析」を開いている
+      coach(seg.querySelector('button[data-p=graph]'), '分析', 'ここで、グラフから値を読み、画像を保存します。', () => { S.seen.coachAnalysis = true; save(); });
+    };
+    setTimeout(go, 400);
   }
   // 初めて測定を始めたときだけ、「手を放す」を指す（どのプリントが最初でも）
   function coachRelease() {
     const b = $('bRelease');
     if (S.seen.coachRelease || !b || !b.offsetParent || document.body.dataset.pane !== 'bench') return;
-    coach(b, '手を放す', '測定が始まりました。ここを押すと、カートから手を放します。カートが止まったら「停止」を押します。', () => { S.seen.coachRelease = true; save(); });
+    coach(b, '手を放す', '押すと、カートから手を放します。カートが止まったら「停止」を押してください。', () => { S.seen.coachRelease = true; save(); });
   }
 
   /* ---------------- 動かす（画面の書き換えごと） ---------------- */
@@ -996,7 +1007,7 @@
     if (sg && ws().length) { const yb = sg.taut ? sg.yb : surface(), x = SX(sg.P.x + PUL_R); hlRect(g, now, x - 16, SY(yb + sg.wh), x + 16, SY(yb), '↕ 糸の長さ'); }
     if (!(c.cart && (ph.catching || ph.caught))) { const p = railTop(handS()), q = local(handS(), 0.03, 0.09); hlRect(g, now, SX(p.x) - 4, SY(q.y), SX(q.x), SY(p.y), '↔ 受け止める手'); }
     else if (sg) { const x = SX(sg.P.x + PUL_R); hlRect(g, now, x - 8, SY(sg.P.y), x + 8, SY(Math.max(0, sg.P.y - sg.Lv)), '押す'); }
-    if (c.cushion) hlRect(g, now, SX(cushX() - 0.11), SY(CUSH_T), SX(cushX() + 0.11), SY(0), '↔');
+    if (c.cushion) hlRect(g, now, SX(cushX() - 0.11), SY(CUSH_T), SX(cushX() + 0.11), SY(0), '↔ 動かす');
     if (c.books) hlRect(g, now, SX(BOOK_X - 0.1), SY(railBottom(BOOK_X - railBottom(0).x).y), SX(BOOK_X + 0.1), SY(TABLE), '押す');
     c.marks.forEach(mk => { const p = railTop(mk.s); hlCircle(g, now, SX(p.x), SY(p.y), 12, '↔', true); });
     if (tools.ruler) [tools.ruler.a, tools.ruler.b].forEach(p => hlCircle(g, now, SX(p.x), SY(p.y), 16, '動かす'));
@@ -1030,7 +1041,7 @@
     else tag(g, VW / 2, 40, z === 'cart' ? '先にカートをレールに置いてください' : z === 'string' ? 'カートと滑車が必要です' : '先に糸を結んでください');
   }
   // 実験台の画面のグラフ（見るだけ）：測定画面と同じ目盛りで、いま選んでいる回（測定中はいま測っている回）を描く
-  // 範囲を決める・値を読むのは「グラフ」の画面（ここを押すと移る）
+  // 範囲を決める・値を読むのは「分析」の画面（ここを押すと移る）
   let gSig = '';
   function drawGraphs() {
     const p = $('gpanel'); if (!p.offsetWidth || p.classList.contains('min')) return;

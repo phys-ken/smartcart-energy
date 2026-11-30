@@ -64,7 +64,7 @@ function refreshConnect() {
   $('pillHome').innerHTML = connected ? `<span class="dot"></span>${S.cart} ・ ${RATE} Hz` : '<span class="dot off"></span>未接続';
   $('pillText').textContent = connected ? `${S.cart} ・ ${RATE} Hz` : '未接続';
   $('pillMeas').querySelector('.dot').className = connected ? 'dot' : 'dot off';
-  const who = [['クラス', S.cls], ['番号', S.no], ['班', S.grp]].filter(([, v]) => v).map(([k, v]) => `${k}<b>${esc(v)}</b>`).join('');
+  const who = [['クラス', S.cls], ['出席番号', S.no], ['班', S.grp]].filter(([, v]) => v).map(([k, v]) => `${k}<b>${esc(v)}</b>`).join('');
   const miss = [!S.cls && 'クラス', !S.no && '出席番号'].filter(Boolean);
   $('who').innerHTML = who + (miss.length ? `<span class="wmiss">${miss.join('・')}未入力</span>` : '');
   $('who').classList.toggle('miss', miss.length > 0);
@@ -97,7 +97,7 @@ $('pillMeas').onclick = () => { if (!connected && !recording) { if (cartOk()) st
 function startConnect() { $('chName').textContent = `Smart Cart ${S.cart}`; $('ovChooser').classList.add('show'); }
 $('chCancel').onclick = () => { $('ovChooser').classList.remove('show'); $('connWarn').hidden = false; }; // 見つからずに閉じたとき
 $('btnHelp').onclick = () => popup('使い方',
-  '1. クラス・番号・カート番号を入れて「接続」\n2. プリントを選ぶ\n3. キャリブレーション\n4. 測定開始 → カートを放す → 停止\n5. 「終わり」のバーを動かす\n6. 画像を保存', () => { S.seen = {}; save(); });
+  '1. クラス・出席番号・カート番号を入れて「接続」\n2. プリントを選ぶ\n3. キャリブレーション\n4. 測定開始 → カートを放す → 停止\n5. 「終わり」のバーを動かす\n6. 画像を保存', () => { S.seen = {}; save(); });
 $('chItem').onclick = () => {
   $('ovChooser').classList.remove('show');
   connected = true; refreshConnect();
@@ -151,7 +151,7 @@ function runZero(after) {
     else {
       if (!done) { done = true; bar.style.width = '100%'; zeroed = true; zeroedAt = new Date(); window.LAB && LAB.zero(true); updateZero(); msg.textContent = '0 に合わせています'; }
       if (t < T2) { const k = (t - T1) / (T2 - T1), e = 1 - (1 - k) ** 3; val.textContent = f2(from * (1 - e) + read() * e); }
-      else { val.textContent = f2(read()); msg.textContent = '0 に合わせました'; msg.classList.add('ok'); }
+      else { val.textContent = f2(read()); msg.textContent = 'キャリブレーションを実施しました'; msg.classList.add('ok'); }
     }
     if (t < T3) requestAnimationFrame(tick); else { ovZero.classList.remove('show'); after && after(); }
   };
@@ -239,7 +239,7 @@ $('btnRec').onclick = () => {
   if (!connected) { if (cartOk()) startConnect(); else toast('カート番号が入力されていません。'); return; }
   if (usesForce() && !zeroedAt && !zeroSkipped) { // 力センサーを使うプリントで、接続してから一度もキャリブレーションしていないときだけ聞く
     // 確認はこの 1 回だけ（続けて同じ形の確認を出すと、2 回目を読まずに押してしまう）
-    return popup('キャリブレーションがまだです', '力センサーのキャリブレーションが実施されていません。\n' + ZERO_CHECK, () => runZero(),
+    return popup('キャリブレーション', '力センサーのキャリブレーションが実施されていません。\n' + ZERO_CHECK, () => runZero(),
       { ok: 'キャリブレーションを実施する', alt: ['このまま測定する', () => { zeroSkipped = true; startRec(); }] });
   }
   startRec();
