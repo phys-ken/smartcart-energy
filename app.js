@@ -8,10 +8,10 @@ const HS = new URLSearchParams(location.search).get('hs') || 'track';
 const TV = (new URLSearchParams(location.search).get('tv') || '0') === '1'; // 決定：白い丸だけ（値は読み取り欄）
 const PRINTS = [
   { no: 1, title: '仕事と運動エネルギー', desc: '手で引いたカートの F–x グラフの面積と ½mv² を比べる', graphs: [['F–x', 'F'], ['v–t', 'v']], ready: true },
-  { no: 2, title: '力学的エネルギー保存則', desc: '斜面を下るカートの最高速度を √(2gh) と比べる', graphs: [['v–t', 'v']], ready: true },
+  { no: 2, title: '力学的エネルギー保存の法則', desc: '斜面を下るカートの最高速度を √(2gh) と比べる', graphs: [['v–t', 'v']], ready: true },
   { no: 3, title: '系と力学的エネルギー', desc: 'おもりに引かれるカートの最高速度から ΔE を求める', graphs: [['v–t', 'v']], ready: true },
   { no: 4, title: '摩擦力の仕事', desc: '後輪を止めたカートの F–x と v–t から摩擦力の仕事を求める', graphs: [['F–x', 'F'], ['v–t', 'v']], ready: true },
-  { no: 5, title: '熱と比熱（準備中）', desc: '落としたボールの温度の上がり方（温度センサー）', graphs: [['T–t', 'T']], ready: false },
+  { no: 5, title: '熱と比熱容量（準備中）', desc: '落としたボールの温度の上がり方（温度センサー）', graphs: [['T–t', 'T']], ready: false },
 ];
 const COLORS = { F: '#c2410c', v: '#1e5bc6', x: '#2e7d4f', T: '#7a3fb0' };
 
@@ -707,7 +707,7 @@ async function makeImage2() {
   const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W0, H0);
   const F = (sz, wt = 400) => `${wt} ${sz}px "BIZ UDPGothic","Hiragino Sans",sans-serif`;
   g.fillStyle = '#555'; g.font = F(19); g.fillText('物理基礎　エネルギー　No.2', 64, 72);
-  g.fillStyle = '#111'; g.font = F(38, 700); g.fillText('力学的エネルギー保存則　測定結果', 64, 116); simStamp(g, W0);
+  g.fillStyle = '#111'; g.font = F(38, 700); g.fillText('力学的エネルギー保存の法則　測定結果', 64, 116); simStamp(g, W0);
   g.fillRect(64, 128, W0 - 128, 2.5);
   const d = new Date(list[list.length - 1].at), p2 = n => String(n).padStart(2, '0');
   const meta = [['クラス', S.cls || '—'], ['番号', S.no || '—'], ['班', S.grp || '—'], ['日時', `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`], ['カート', S.cart], ['サンプリング', `${list[0].rate} Hz`]];
