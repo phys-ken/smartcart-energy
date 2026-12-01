@@ -268,6 +268,8 @@
   window.LAB = {
     begin(tr, onTick) {
       // 測定を始めたら、左の列をグラフにする（組み立ては済んでいるので、道具箱は隠してよい）
+      // 「分析」の画面で始めたときは、実験台に戻す（手を放すのは実験台）
+      if (document.body.dataset.pane !== 'bench') setPane('bench');
       if (document.body.dataset.lay === 'tab') { const b = document.querySelector('#ltabs button[data-t=graph]'); if (b) b.click(); }
       tr.tb = !!st().built || undefined;   // 先生用で組んだ装置で測った回
       const cart = st().cart;
@@ -412,7 +414,7 @@
     else if (id === 'string') {
       if (!c.cart || !c.pulley) return say('糸を結ぶには、カートと滑車が必要です。');
       if (c.string && !at) return openDetail('string');
-      c.string = c.string || { len: 1.05 };
+      if (!c.string) { c.string = { len: 1.0 }; fitString(c.cart.s); }
     } else if (id[0] === 'w') {
       if (!c.string) return say('おもりをつるすには、先に糸を結んでください。');
       const g = +id.slice(1);
@@ -462,8 +464,7 @@
       c.cart = { s: 0.4, rev: false, bars: 2, tapeF: false, tapeR: printNo === 4, power: true, sticker: false };
       c.pulley = { adj: 0 }; c.cushion = true; c.weights = [200];
       // 放す位置：No.4 は止まるまでの分を空ける。おもりの底からクッションまで 0.50 m になる糸の長さ
-      const s0 = printNo === 4 ? 0.12 : 0.40; c.cart.s = s0; c.string = { len: 1.0 };
-      for (let k = 0; k < 40; k++) { const g = stringGeo(s0); c.string.len += (g.yb - surface()) - 0.50; }
+      const s0 = printNo === 4 ? 0.12 : 0.40; c.cart.s = s0; c.string = { len: 1.0 }; fitString(s0);
       c.marks = [{ s: s0 + CART_L / 2, kind: 'tape' }];
       // No.4 は摩擦で止まるまで滑らせる（L を測る）ので、受け止める手はレールの端まで下げておく
       if (printNo === 4) c.hand = RAIL_L - 0.005;
@@ -471,6 +472,13 @@
     // built：この装置で測った回は、画像と QR に「先生用で組んだ装置」と残す（器具を動かしても、全部片づけるまで消えない）
     c.built = true;
     resetPh(); persist(); renderTray(); if (quiet !== true) say('装置を組みました。');
+  }
+  // 糸の長さ：カートが今の位置にあるとき、おもりの底からクッション（なければ床）まで 0.50 m（プリントの h）になる長さ
+  //  おもりをまだつるしていないときは、200 g を 1 個つるしたときの高さで合わせる
+  function fitString(s) {
+    const c = st(), whAdd = ws().length ? 0 : WEIGHT[200].h + HANGER;
+    for (let k = 0; k < 40; k++) { const g = stringGeo(s); if (!g) return; c.string.len += (g.yb - whAdd - surface()) - 0.50; }
+    c.string.len = Math.max(0.40, Math.min(2.0, c.string.len));
   }
   function clampCart() {
     const c = st(); if (!c.cart) return;
@@ -901,7 +909,12 @@
     if (document.body.dataset.v !== 'meas' || recording) return;
     const cart = st().cart;
     if (cart && !cart.power) { cart.power = true; persist(); }   // 前の版で電源を切ったまま保存したカート
-    if (cart && !connected) { S.cart = KIT.cartNo; save(); connected = true; refreshConnect(); }
+    if (cart && !connected) {
+      S.cart = KIT.cartNo; save(); connected = true;
+      // 先生用：キャリブレーションは済ませた状態から（何もかかっていないときに行ったのと同じ値を引く。やり直すこともできる）
+      if (TEACHER) { sensorZero = rawForce() - forceTrue(); zeroBad = false; zeroedAt = new Date(); updateZero(); }
+      refreshConnect();
+    }
     else if (!cart && connected) disconnect('');
   }
   window.startConnect = () => {};   // 測定画面の「接続」の流れは使わない
@@ -950,9 +963,10 @@
   }
   // 初めて測定を始めたときだけ、「手を放す」を指す（どのプリントが最初でも）
   function coachRelease() {
-    const b = $('bRelease');
-    if (S.seen.coachRelease || !b || !b.offsetParent || document.body.dataset.pane !== 'bench') return;
-    coach(b, '手を放す', '押すと、カートから手を放します。カートが止まったら「停止」を押してください。', () => { S.seen.coachRelease = true; save(); });
+    // 「分析」の画面から測定を始めたときは、実験台に戻ったときに出す（手を放す前に戻ったときだけ）
+    if (S.seen.coachRelease) return;
+    coach($('bRelease'), '手を放す', '押すと、カートから手を放します。カートが止まったら「停止」を押してください。', () => { S.seen.coachRelease = true; save(); },
+      () => !!rec && ph.held);
   }
 
   /* ---------------- 動かす（画面の書き換えごと） ---------------- */
@@ -1019,6 +1033,7 @@
     const btn = { release: 'bRelease', rec: 'bRec', zero: 'bZero' }[at];
     if (btn) { const b = $(btn); b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge'); setTimeout(() => b.classList.remove('nudge'), 6000); return; }
     focus = { at, until: performance.now() + 8000 };
+    cam = { ...HOME };   // 拡大していると、光らせる所が画面の外になることがある
   }
   function drawFocus(g, now) {
     if (!focus || now > focus.until) { focus = null; return; }

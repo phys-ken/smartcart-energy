@@ -301,11 +301,34 @@ function popup(title, body, done, opt = {}) {
   ov.classList.add('show'); (opt.danger ? alt : $('popOk')).focus(); // 元に戻せない操作では「キャンセル」を選んだ状態で開く
   $('popOk').onclick = () => { ov.classList.remove('show'); if (opt.skip && $('popSkip').checked) { S.seen['skip.' + opt.skip] = true; save(); } done && done(); };
 }
-function coach(target, title, body, done) {
+// 指す所が今の画面に出ていない（別の画面・別のタブにある）ときや、ほかの確認・案内が出ているときは、出せるようになるまで待つ
+//  例：2 回目の測定のあと実験台にいるとき、「測定の切り替え」は「分析」を開いたときに出す
+//  valid：待っている間に意味がなくなったら出さない（例：「手を放す」は測定中で、まだ手で持っているときだけ）
+const coachWait = [];
+const coachVisible = el => el && el.isConnected && el.getClientRects().length > 0 && el.getBoundingClientRect().width > 0;
+const coachBusy = () => !!document.querySelector('.ov.show') || $('coach').classList.contains('show');
+let coachNow = null;
+function coach(target, title, body, done, valid) {
+  if (!coachVisible(target) || coachBusy()) {
+    if (!coachWait.some(w => w.title === title)) coachWait.push({ target, title, body, done, valid });
+    return;
+  }
   $('coachTitle').textContent = title; $('coachBody').textContent = body;
   $('coach').classList.add('show');
+  target.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // 画面の外（スクロールの先）にあるとき
+  coachNow = { target, done };
   requestAnimationFrame(() => placeCoach(target, done));
 }
+setInterval(() => {
+  if (!coachWait.length || coachBusy()) return;
+  for (let i = 0; i < coachWait.length; i++) {
+    const w = coachWait[i];
+    if (w.valid && !w.valid()) { coachWait.splice(i--, 1); continue; }
+    if (coachVisible(w.target)) { coachWait.splice(i, 1); coach(w.target, w.title, w.body, w.done, w.valid); return; }
+  }
+}, 300);
+// iPad を回したときなど、画面の大きさが変わったら、穴とカードを置き直す
+addEventListener('resize', () => { if (coachNow && $('coach').classList.contains('show')) placeCoach(coachNow.target, coachNow.done); });
 function placeCoach(target, done) {
   $('toast').classList.remove('show');
   const de = document.documentElement, r = target.getBoundingClientRect(), pad = 8, card = $('coachCard');
