@@ -1,7 +1,10 @@
 'use strict';
-/* エネルギー実験 測定ページ（試作）。カートの代わりに見本データを流す。 */
+/* エネルギー実験 測定ページ（試作）。本物の Smart Cart とは cart.js（Web Bluetooth）でつなぐ。
+ * ?demo を付けたとき、または Web Bluetooth が使えずに「見本データで試す」を選んだときは、カートの代わりに見本データを流す。 */
 const $ = id => document.getElementById(id);
 const RATE = +(new URLSearchParams(location.search).get('rate') || 50);
+let DEMO = new URLSearchParams(location.search).has('demo');
+const REAL = () => !DEMO && !window.LAB && !!window.CART;   // 本物のカートにつなぐか（半オンライン実験 lab.html は cart.js を読まない）
 // 範囲のつまみの形（比べるため）：track＝グラフの下の帯のつまみ / tab＝グラフの上の札 / grip＝線の上の持ち手
 const HS = new URLSearchParams(location.search).get('hs') || 'track';
 // つまみに数値を出すか（比べるため）：1＝出す / 0＝出さない（白い丸だけ。値は読み取り欄）
@@ -91,10 +94,57 @@ function openPrint(no) {
 }
 $('btnBack').onclick = () => { if (recording) return; document.body.dataset.v = 'home'; };
 
-/* ---------------- 接続（見本） ---------------- */
+/* ---------------- 接続 ---------------- */
 $('btnConnect').onclick = () => connected ? disconnect('切断しました') : startConnect();
 $('pillMeas').onclick = () => { if (!connected && !recording) { if (cartOk()) startConnect(); else toast('カート番号が入力されていません。'); } };
-function startConnect() { $('chName').textContent = `Smart Cart ${S.cart}`; $('ovChooser').classList.add('show'); }
+function startConnect() {
+  if (REAL() && !CART.supported) {
+    return popup('このブラウザでは接続できません', 'iPad・iPhone は Bluefy で、パソコン・Chromebook は Chrome か Edge で開いてください。',
+      () => {}, { ok: '閉じる', alt: ['見本データで試す', () => { DEMO = true; setDemoBanner(); startConnect(); }] });
+  }
+  if (REAL()) return connectReal();
+  $('chName').textContent = `Smart Cart ${S.cart}`; $('ovChooser').classList.add('show');   // 見本：ブラウザの一覧のまね
+}
+// 本物：ブラウザの一覧（Bluefy・Chrome が出す）で「Smart Cart 番号」を選ぶ → 連続送信が始まる → 接続の確認（番号と、動かして値が変わるか）
+let connecting = false;
+async function connectReal() {
+  if (connecting) return; connecting = true;
+  $('btnConnectText').textContent = '接続中…';
+  try {
+    CART.onLost = () => { if (recording) stopRec(); disconnect('接続が切れました。もう一度「接続」を押してください。'); };
+    const name = await CART.connect(S.cart, RATE);
+    connected = true; refreshConnect();
+    $('bigNo').textContent = (name.match(/\d{3}-\d{3}/) || [S.cart])[0];
+    $('stepMove').className = 'step wait'; $('stepMove').querySelector('b').textContent = '2';
+    $('liveText').textContent = ''; $('meterBar').style.left = '39%';
+    $('ovCheck').classList.add('show');
+    watchMove();
+  } catch (e) {
+    CART.disconnect(); connected = false; refreshConnect();
+    if (e && e.name === 'NotFoundError') $('connWarn').hidden = false;          // 一覧を閉じた・見つからなかった
+    else toast('接続できませんでした。カートの電源を入れ直してから、もう一度「接続」を押してください。');
+  } finally { connecting = false; refreshConnect(); }
+}
+// 接続の確認の 2：カートを手で動かすと、メーターが動く。2 cm 動いたら確認できたことにする
+function watchMove() {
+  const x0 = CART.x;
+  const t = setInterval(() => {
+    if (!connected || !$('ovCheck').classList.contains('show')) return clearInterval(t);
+    const d = CART.x - x0;
+    $('meterBar').style.left = Math.max(5, Math.min(73, 39 + d / 0.05 * 30)) + '%';
+    if (Math.abs(d) >= 0.02) {
+      clearInterval(t);
+      $('stepMove').className = 'step'; $('stepMove').querySelector('b').textContent = '✓';
+      $('liveText').textContent = 'カートの動きを確認しました。';
+      setTimeout(() => { $('meterBar').style.left = '39%'; $('ovCheck').classList.remove('show'); }, 900);
+    }
+  }, 50);
+}
+function setDemoBanner() {
+  const real = REAL();
+  $('banner').firstChild.textContent = real ? '試作　' : '試作（見本データ）　';
+  $('btnShake').hidden = real;
+}
 $('chCancel').onclick = () => { $('ovChooser').classList.remove('show'); $('connWarn').hidden = false; }; // 見つからずに閉じたとき
 $('btnHelp').onclick = () => popup('使い方',
   '1. クラス・出席番号・カート番号を入れて「接続」\n2. プリントを選ぶ\n3. キャリブレーション\n4. 測定開始 → カートを放す → 停止\n5. 「終わり」のバーを動かす\n6. 画像を保存', () => { S.seen = {}; save(); });
@@ -117,10 +167,13 @@ $('btnShake').onclick = () => { // カートを手で動かしたつもり
     }
   }, 40);
 };
-function disconnect(msg) { connected = false; zeroedAt = null; zeroSkipped = false; window.LAB && LAB.zero(false); refreshConnect(); if (msg) toast(msg); }
+function disconnect(msg) {
+  if (REAL()) CART.disconnect();
+  connected = false; zeroedAt = null; zeroSkipped = false; fOff = 0; window.LAB && LAB.zero(false); refreshConnect(); if (msg) toast(msg);
+}
 
 /* ---------------- 力のゼロ合わせ（接続ごとに 1 回。記録開始時には力を 0 にしない） ---------------- */
-let zeroedAt = null, zeroSkipped = false;
+let zeroedAt = null, zeroSkipped = false, fOff = 0;   // fOff：本物のカートのキャリブレーションで差し引く力（N）
 function updateZero() {
   const p2 = n => String(n).padStart(2, '0');
   $('zeroNote').textContent = zeroedAt ? '✓' : '';
@@ -137,9 +190,10 @@ const ovZero = document.createElement('div'); ovZero.className = 'ov'; ovZero.se
 ovZero.innerHTML = '<div class="pop zpop"><h3>キャリブレーション</h3><div class="zread"><span id="zVal">0.00</span> N</div><div class="zbar"><i id="zBar"></i></div><p id="zMsg"></p></div>';
 document.body.appendChild(ovZero);
 function runZero(after) {
-  // 半オンライン実験は実験台の力センサーの値。実機の通信はまだないので、ここでは仮の値
-  const off = 0.03 + Math.random() * 0.05, jit = () => 0.004 * (Math.random() - 0.5);
-  let zeroed = false; const read = () => window.LAB ? LAB.reading() : (zeroed ? 0 : off) + jit();
+  // 半オンライン実験は実験台の力センサーの値、本物のカートは直近 0.2 秒の平均、見本は仮の値
+  const off = 0.03 + Math.random() * 0.05, jit = () => 0.004 * (Math.random() - 0.5), real = REAL();
+  let zeroed = false;
+  const read = () => window.LAB ? LAB.reading() : real ? CART.avgF(200) - fOff : (zeroed ? 0 : off) + jit();
   const f2 = v => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);   // −0.00 と出さない
   const val = $('zVal'), bar = $('zBar'), msg = $('zMsg'), T1 = 900, T2 = 1300, T3 = 2100;
   msg.textContent = '力センサーの値を測っています'; msg.classList.remove('ok'); bar.style.width = '0%';
@@ -149,7 +203,7 @@ function runZero(after) {
     if (t0 == null) t0 = now; const t = now - t0;
     if (t < T1) { bar.style.width = (100 * t / T1).toFixed(1) + '%'; from = read(); val.textContent = f2(from); }
     else {
-      if (!done) { done = true; bar.style.width = '100%'; zeroed = true; zeroedAt = new Date(); window.LAB && LAB.zero(true); updateZero(); msg.textContent = '0 に合わせています'; }
+      if (!done) { done = true; bar.style.width = '100%'; zeroed = true; zeroedAt = new Date(); if (real) fOff = CART.avgF(T1 - 100); window.LAB && LAB.zero(true); updateZero(); msg.textContent = '0 に合わせています'; }
       if (t < T2) { const k = (t - T1) / (T2 - T1), e = 1 - (1 - k) ** 3; val.textContent = f2(from * (1 - e) + read() * e); }
       else { val.textContent = f2(read()); msg.textContent = 'キャリブレーションを実施しました'; msg.classList.add('ok'); }
     }
@@ -256,6 +310,7 @@ function startRec() {
     $('btnRec').classList.add('on'); renderTrials(); updateTool();
     return;
   }
+  if (REAL()) return startRecReal(nextNo);
   // 見本：No.4 は奇数回を h₁＝0.50 m（f を求める回）、偶数回を h₂＝0.35 m（予測を確かめる回）にする
   const full = printNo === 2 ? simulateSlope(nextNo) : printNo === 4 ? simulateFriction(nextNo % 2 ? 0.50 : 0.35) : simulatePull();
   // 測定の番号は削除してもつけ直さない（画像・QR の「何回目」とずらさない）
@@ -270,7 +325,48 @@ function startRec() {
   }, 2000 / RATE);
   $('btnRec').classList.add('on'); renderTrials(); updateTool();
 };
+/* 本物のカートの記録
+ * 力と位置は同じ周期で別々に届くので、届いた順に番号でそろえて 1 組にする（時刻は 番号 ÷ RATE）。
+ * 向き：カートをどちら向きに置いても、x は動いた向きを正、F は糸で引く向きを正にする（グラフは正の側に描くため）。
+ *   x は 1 cm 動いたところで向きを決める。F は記録全体の合計の符号で決める（No.1・4 は糸で引く力が大半）。向きが決まったら、それまでの点も直す。
+ * v は前後 0.02 s の位置の差（記録中は後ろ側の差、止めたあとに前後の差で計算し直す）。30 秒たったら自動で止める。 */
+const REC_MAX = 30;
+let realRec = null;   // 本物のカートの記録中の状態（rr は角の丸い四角を描く関数の名前なので使わない）
+function startRecReal(no) {
+  S.seq = S.seq || {}; S.seq[printNo] = no;
+  const tr = { no, at: new Date().toISOString(), rate: RATE, T: [], X: [], F: [], V: [], sel: null, pick: null };
+  (S.trials[printNo] = S.trials[printNo] || []).push(tr); cur = S.trials[printNo].length - 1;
+  const R = realRec = { tr, fq: [], xq: [], x0: CART.x, dS: 0, fS: 1, fSum: 0, k: Math.max(1, Math.round(0.02 * RATE)) };
+  CART.onSample = (ch, v) => {
+    if (realRec !== R) return;
+    (ch === 'F' ? R.fq : R.xq).push(v);
+    while (R.fq.length && R.xq.length) addPair(R, R.fq.shift() - fOff, R.xq.shift() - R.x0);
+  };
+  recording = setInterval(() => {
+    redraw(); updateTool();
+    if (!CART.connected) return;
+    if (performance.now() - CART.lastAt > 2000) toast('カートからデータが届いていません。');
+    if (tr.T.length && tr.T[tr.T.length - 1] >= REC_MAX) { stopRec(); toast(`${REC_MAX} 秒たったので止めました。`); }
+  }, 100);
+  $('btnRec').classList.add('on'); renderTrials(); updateTool();
+}
+function addPair(R, f, x) {
+  const tr = R.tr, n = tr.T.length;
+  if (!R.dS && Math.abs(x) >= 0.01) { R.dS = Math.sign(x); if (R.dS < 0) { tr.X = tr.X.map(v => -v); tr.V = tr.V.map(v => -v); } }
+  R.fSum += f;
+  const fs = R.fSum < 0 ? -1 : 1;
+  if (fs !== R.fS) { R.fS = fs; tr.F = tr.F.map(v => -v); }
+  const X = x * (R.dS || 1);
+  tr.T.push(+(n / RATE).toFixed(4)); tr.X.push(X); tr.F.push(f * R.fS);
+  tr.V.push(n >= R.k ? (X - tr.X[n - R.k]) / (R.k / RATE) : 0);
+}
+function finishRecReal() {
+  CART.onSample = null;
+  const tr = realRec.tr, k = realRec.k, n = tr.X.length; realRec = null;
+  tr.V = tr.X.map((_, i) => { const a = Math.max(0, i - k), b = Math.min(n - 1, i + k); return b > a ? (tr.X[b] - tr.X[a]) / ((b - a) / RATE) : 0; });
+}
 function stopRec() {
+  if (realRec) finishRecReal();
   if (window.LAB && recording === 'lab') LAB.end();
   clearInterval(recording); recording = null; $('btnRec').classList.remove('on');
   // 「始め」は左端、「終わり」はそのすぐ隣から始める。生徒が「終わり」を引っぱって範囲を決める
@@ -910,7 +1006,7 @@ function toast(msg, act, fn) {
 }
 
 /* ---------------- はじめ ---------------- */
-buildToc(); document.body.dataset.v = 'home'; refreshConnect();
+buildToc(); document.body.dataset.v = 'home'; refreshConnect(); setDemoBanner();
 $('btnReset').onclick = () => { S.trials = {}; S.seen = {}; save(); cur = -1; renderTrials(); updateTool(); redraw(); toast('初めの状態に戻しました'); };
 /* ---------------- 設定（右上の歯車） ---------------- */
 $('btnSet').onclick = () => { $('optMoveStart').checked = S.opt.moveStart; $('ovSet').classList.add('show'); };

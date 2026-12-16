@@ -2,7 +2,8 @@
 
 PASCO Smart Cart を使う、物理基礎「力学的エネルギー」の実験（No.1〜4）の測定ページ（試作）。
 
-- `index.html`：測定（試作。見本データ）
+- `index.html`：測定（試作）。本物の Smart Cart に Web Bluetooth でつなぐ（`cart.js`）。iPad・iPhone は Bluefy、パソコン・Chromebook は Chrome か Edge で開く
+- `index.html?demo`：同じ画面を見本データで動かす（カートがないときの説明用）
 - `lab.html`：半オンライン実験（画面の実験台で装置を組んで測る。シミュレーション）
 - `lab.html?teacher`：先生用（「装置を組む」で一度に組める）
 
