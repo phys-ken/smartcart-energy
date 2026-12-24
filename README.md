@@ -9,3 +9,4 @@ PASCO Smart Cart を使う、物理基礎「力学的エネルギー」の実験
 - `lab.html?teacher`：先生用（「装置を組む」で一度に組める）
 
 データは端末の中だけに保存し、外へは送りません。
+- `index.html` の No.5：無線温度センサー PS-3201（`temp.js`・`heat5.js`）。計算は教員用と共通の `heatcalc.js`

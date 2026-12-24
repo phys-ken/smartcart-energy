@@ -260,16 +260,7 @@ function simSlope(c, mu) {
   }
   return finishCart(T, X, F);
 }
-// 直線に使う範囲（自動）：差してから 60 秒より後で、前半と後半の傾きがそろう所から終わりまで。
-// 差してすぐは、温度計が粒の温度に追いつく途中（手で温まった温度計なら下がりながら追いつく）なので使わない
-function autoRange(me, tEnd, fitOf) {
-  // 4 分以上測ってあれば 120 秒より後だけを見る（ナリカの記録例は最高温度まで約 50 秒、直線は 150〜300 秒）
-  for (let a = me + (tEnd - me >= 240 ? 120 : 60); a <= tEnd - 60; a += 5) {
-    const m = (a + tEnd) / 2, f1 = fitOf(a, m), f2 = fitOf(m, tEnd), f = fitOf(a, tEnd);
-    if (f && f1 && f2 && f.a < 0 && f1.a < 0 && f2.a < 0 && Math.abs(f1.a - f2.a) < Math.max(0.35 * Math.abs(f.a), 0.03 / 60)) return [a, tEnd];
-  }
-  return [Math.max(me + (tEnd - me) / 2, Math.min(me + 150, tEnd - 60)), tEnd];
-}
+// 直線に使う範囲の自動の決め方（autoRange）は、生徒用と共通の heatcalc.js にある
 // 見本：差して測る → 抜いて 1 回 3 秒で落とす → 差して 5 分。温度計は 12 秒ほどの遅れで粒の温度に追いつき、抜いている間は手で少し温まる
 function simHeat(c) {
   const room = 20 + Math.random() * 3, k = 0.0012, per = G * c.h / (c.c * 1000) * (0.8 + Math.random() * 0.1);

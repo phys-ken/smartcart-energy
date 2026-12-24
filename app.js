@@ -14,7 +14,8 @@ const PRINTS = [
   { no: 2, title: '力学的エネルギー保存の法則', desc: '斜面を下るカートの最高速度を √(2gh) と比べる', graphs: [['v–t', 'v']], ready: true },
   { no: 3, title: '系と力学的エネルギー', desc: 'おもりに引かれるカートの最高速度から ΔE を求める', graphs: [['v–t', 'v']], ready: true },
   { no: 4, title: '摩擦力の仕事', desc: '後輪を止めたカートの F–x と v–t から摩擦力の仕事を求める', graphs: [['F–x', 'F'], ['v–t', 'v']], ready: true },
-  { no: 5, title: '熱と比熱容量（準備中）', desc: '落としたボールの温度の上がり方（温度センサー）', graphs: [['T–t', 'T']], ready: false },
+  // No.5 は温度センサー（temp.js・heat5.js）。半オンライン実験 lab.html には無い
+  { no: 5, title: window.TEMP ? '熱と比熱容量' : '熱と比熱容量（準備中）', desc: '落としたボールの温度の上がり方（温度センサー）', graphs: [['温度', 'T']], ready: !!window.TEMP },
 ];
 const COLORS = { F: '#c2410c', v: '#1e5bc6', x: '#2e7d4f', T: '#7a3fb0' };
 
@@ -96,7 +97,7 @@ $('btnBack').onclick = () => { if (recording) return; document.body.dataset.v = 
 
 /* ---------------- 接続 ---------------- */
 $('btnConnect').onclick = () => connected ? disconnect('切断しました') : startConnect();
-$('pillMeas').onclick = () => { if (!connected && !recording) { if (cartOk()) startConnect(); else toast('カート番号が入力されていません。'); } };
+$('pillMeas').onclick = () => { if (printNo === 5) { if (window.H5 && !H5.on && !recording) H5.connect(); return; } if (!connected && !recording) { if (cartOk()) startConnect(); else toast('カート番号が入力されていません。'); } };
 function startConnect() {
   if (REAL() && !CART.supported) {
     return popup('このブラウザでは接続できません', 'iPad・iPhone は Bluefy で、パソコン・Chromebook は Chrome か Edge で開いてください。',
@@ -111,7 +112,7 @@ async function connectReal() {
   if (connecting) return; connecting = true;
   $('btnConnectText').textContent = '接続中…';
   try {
-    CART.onLost = () => { if (recording) stopRec(); disconnect('接続が切れました。もう一度「接続」を押してください。'); };
+    CART.onLost = () => { if (recording && recording !== 'heat') stopRec(); disconnect('接続が切れました。もう一度「接続」を押してください。'); };
     const name = await CART.connect(S.cart, RATE);
     connected = true; refreshConnect();
     $('bigNo').textContent = (name.match(/\d{3}-\d{3}/) || [S.cart])[0];
@@ -147,7 +148,7 @@ function setDemoBanner() {
 }
 $('chCancel').onclick = () => { $('ovChooser').classList.remove('show'); $('connWarn').hidden = false; }; // 見つからずに閉じたとき
 $('btnHelp').onclick = () => popup('使い方',
-  '1. クラス・出席番号・カート番号を入れて「接続」\n2. プリントを選ぶ\n3. キャリブレーション\n4. 測定開始 → カートを放す → 停止\n5. 「終わり」のバーを動かす\n6. 画像を保存', () => { S.seen = {}; save(); });
+  '1. クラス・出席番号・カート番号を入れて「接続」\n2. プリントを選ぶ\n3. キャリブレーション\n4. 測定開始 → カートを放す → 停止\n5. 「終わり」のバーを動かす\n6. 画像を保存\n\nNo.5 は、プリントを選んでから温度センサーの番号を入れて「接続」し、画面の手順のとおりに測ります。', () => { S.seen = {}; save(); });
 $('chItem').onclick = () => {
   $('ovChooser').classList.remove('show');
   connected = true; refreshConnect();
@@ -289,6 +290,7 @@ function simulatePull() {
 
 /* ---------------- 記録 ---------------- */
 $('btnRec').onclick = () => {
+  if (printNo === 5) return H5.toggle();   // 温度センサー（heat5.js）
   if (recording) return stopRec();
   if (!connected) { if (cartOk()) startConnect(); else toast('カート番号が入力されていません。'); return; }
   if (usesForce() && !zeroedAt && !zeroSkipped) { // 力センサーを使うプリントで、接続してから一度もキャリブレーションしていないときだけ聞く
@@ -649,6 +651,7 @@ $('inH2').addEventListener('input', e => { const v = normNum(e.target.value); e.
 
 function redraw() {
   if (document.body.dataset.v !== 'meas') return;
+  if (printNo === 5) return window.H5 && H5.refresh(); // No.5：温度の画面（接続の表示・読み取りも直す）
   if (vOnly()) return redraw2(); // No.2・No.3：v–t だけの画面
   const tr = trial() || { T: [], X: [], F: [], V: [], sel: null, pick: null };
   if (printNo === 4 && document.activeElement !== $('inS')) { $('inS').value = trial() && trial().s != null ? trial().s : ''; $('inS').disabled = !trial() || !!recording; }
@@ -660,7 +663,7 @@ function redraw() {
   // 読み取り
   const W = areaOf(tr);
   $('rR').textContent = W != null ? `x ＝ ${tr.X[tr.sel[0]].toFixed(2)} 〜 ${tr.X[tr.sel[1]].toFixed(2)} m` : '—';
-  $('rW').textContent = W == null ? '—' : W.toFixed(2);
+  $('rW').textContent = W == null ? '—' : W.toFixed(3);   // プリントの表と同じ桁（0.684 J）。2 桁だと W と K の差（数 %）が丸めで隠れる
   $('rv').textContent = vc ? tr.V[vc.i].toFixed(2) : '—';
   $('rvLab').textContent = vc && vc.how === 'pick' ? `v（v–t の t ＝ ${tr.T[vc.i].toFixed(2)} s）` : 'v 最大（v–t）';
   const hint = !tr.T.length || recording ? ''
@@ -925,7 +928,7 @@ async function makeImage4() {
   let cx = tx; head.forEach((h, j) => { g.fillStyle = '#eee'; g.fillRect(cx, ty, cw[j], rh); g.strokeRect(cx, ty, cw[j], rh); g.fillStyle = '#111'; g.font = F(19, 700); g.textAlign = 'center'; g.fillText(h, cx + cw[j] / 2, ty + rh / 2 + 7); cx += cw[j]; });
   list.forEach((t, i) => {
     const ok = spanOk(t), vc = vChoice(t), y = ty + rh * (i + 1);
-    const row = [noOf(t, i), ok ? `${t.X[t.sel[0]].toFixed(2)} 〜 ${t.X[t.sel[1]].toFixed(2)}` : '—', ok ? areaOf(t).toFixed(2) : '—',
+    const row = [noOf(t, i), ok ? `${t.X[t.sel[0]].toFixed(2)} 〜 ${t.X[t.sel[1]].toFixed(2)}` : '—', ok ? areaOf(t).toFixed(3) : '—',
       vc ? t.V[vc.i].toFixed(2) + (vc.how === 'pick' ? ' *' : '') : '—', t.s != null ? t.s : '—'];
     let x = tx;
     row.forEach((v, j) => { if (i === cur) { g.fillStyle = '#f2f2f2'; g.fillRect(x, y, cw[j], rh); } g.strokeRect(x, y, cw[j], rh); g.fillStyle = '#111'; g.font = F(21, i === cur ? 700 : 400); g.fillText(String(v), x + cw[j] / 2, y + rh / 2 + 7); x += cw[j]; });
@@ -942,6 +945,7 @@ async function makeImage() {
   if (printNo === 2) return makeImage2();
   if (printNo === 3) return makeImage3();
   if (printNo === 4) return makeImage4();
+  if (printNo === 5) return H5.makeImage();
   const tr = trial(); const idx = cur;
   const W0 = 1600, H0 = 1131, cv = document.createElement('canvas'); cv.width = W0; cv.height = H0;
   const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W0, H0);
@@ -959,7 +963,7 @@ async function makeImage() {
   drawChart(g, { x: 40, y: 222, w: 740, h: 640 }, tr.X, tr.F, { ...PRINT, ...afx, scale: 1.55, color: '#111', lw: 3, sel: tr.sel, endOnly: true, endSolid: true, band: 'rgba(0,0,0,.035)', selFill: 'rgba(0,0,0,.20)' });
   drawChart(g, { x: 792, y: 222, w: 740, h: 640 }, tr.T, tr.V, { ...PRINT, ...avt, scale: 1.55, color: '#111', lw: 3, sel: tr.sel, endOnly: true, band: 'rgba(0,0,0,.05)', mark: vc.i, markLabel: `${vc.how === 'max' ? '最大 ' : ''}${tr.V[vc.i].toFixed(2)} m/s` });
   // 表
-  const cols = [['範囲', `x ＝ ${tr.X[tr.sel[0]].toFixed(2)} 〜 ${tr.X[tr.sel[1]].toFixed(2)} m`], ['面積（F–x）', `${areaOf(tr).toFixed(2)} N·m`], [vc.how === 'max' ? 'v 最大（v–t）' : `v（v–t の t ＝ ${tr.T[vc.i].toFixed(2)} s）`, `${tr.V[vc.i].toFixed(2)} m/s`]]; // 画面の読み取り欄と同じ言葉
+  const cols = [['範囲', `x ＝ ${tr.X[tr.sel[0]].toFixed(2)} 〜 ${tr.X[tr.sel[1]].toFixed(2)} m`], ['面積（F–x）', `${areaOf(tr).toFixed(3)} N·m`], [vc.how === 'max' ? 'v 最大（v–t）' : `v（v–t の t ＝ ${tr.T[vc.i].toFixed(2)} s）`, `${tr.V[vc.i].toFixed(2)} m/s`]]; // 画面の読み取り欄と同じ言葉
   // 表を描く（見出しの行と値の行）
   const table = (rows, ty, cw) => {
     let cx = 64; g.strokeStyle = '#222'; g.lineWidth = 1.5;
@@ -993,6 +997,7 @@ $('btnDownload').onclick = async () => {
   $('ovImage').classList.remove('show');
   // 半オンライン実験は接続を扱わないので切らない（切ると、実験台のカートですぐつながり直し、キャリブレーションだけが消える）
   if (window.LAB) return popup('保存しました', '写真アプリに保存しました。', null, { skip: 'saved' });
+  if (printNo === 5) { H5.disconnect(); return popup('保存しました', '写真アプリに保存しました。\n温度センサーとの接続を切りました。', null, { skip: 'saved5' }); }
   disconnect();
   popup('保存しました', '写真アプリに保存しました。\nカートとの接続を切りました。', null, { skip: 'saved' });
 };

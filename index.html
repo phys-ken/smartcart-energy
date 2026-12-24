@@ -69,6 +69,35 @@
       </div>
     </div>
   </main>
+  <!-- No.5：温度のグラフを大きく 1 枚＋右に接続・手順・読み取り（heat5.js） -->
+  <main class="meas5" id="m5">
+    <div class="card">
+      <h5><span class="key" style="background:#7a3fb0"></span>温度</h5>
+      <canvas id="cvT5" class="plot"></canvas>
+    </div>
+    <div class="right5">
+      <div class="box5" id="h5conn">
+        <h4>温度センサーの番号</h4>
+        <input id="inTemp" class="cartno" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="000-000" aria-label="温度センサーの番号">
+        <p class="hint">センサーのラベルに書かれた 6 桁の番号を入力してください。</p>
+        <button id="btnTemp" class="big-btn" disabled>接続</button>
+      </div>
+      <div class="box5" id="h5step" hidden>
+        <div class="now5"><b id="h5now">—</b> ℃</div>
+        <p class="msg5" id="h5msg"></p>
+        <p class="info5" id="h5info" role="status"></p>
+        <button id="btnMark5" class="big-btn" hidden></button>
+        <button id="btnUndo5" class="btn" hidden>1 つ前に戻す</button>
+      </div>
+      <div class="box5">
+        <div class="r2head" id="h5title">—</div>
+        <div class="hrow"><span>落とす前の温度 t<sub>1</sub></span><b id="h5t1">—</b><span class="u">℃</span></div>
+        <div class="hrow"><span>落とした直後の温度 t<sub>2</sub><small>直線を、差した時刻まで延ばした値</small></span><b id="h5t2">—</b><span class="u">℃</span></div>
+        <p class="info5 bad" id="h5note"></p>
+        <button class="btn" id="h5auto" hidden>直線の範囲を自動に戻す</button>
+      </div>
+    </div>
+  </main>
   <main class="meas">
     <div class="card">
       <h5><span class="key" style="background:var(--F)"></span>F–x</h5>
@@ -160,6 +189,9 @@
 
 <script src="qr.js"></script>
 <script src="cart.js"></script>
+<script src="temp.js"></script>
+<script src="heatcalc.js"></script>
 <script src="app.js"></script>
+<script src="heat5.js"></script>
 </body>
 </html>
