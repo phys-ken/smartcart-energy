@@ -70,20 +70,22 @@ const SIT = {
   },
   slope: {
     tab: 'No.2 斜面を下る', dev: 'cart', graphs: ['vt'],
-    consts: [['H', '本の高さ H', 0.15, 'm', 'レールの片方の端を載せる高さ'], ['Lr', 'レールの長さ', 1.20, 'm'], ['L', '放す位置', 0.60, 'm', 'エンドストップまでのレールに沿った距離'], ['m', 'カートの質量', 0.25, 'kg']],
-    presets: [['H 10 cm', { H: 0.10 }], ['H 15 cm', { H: 0.15 }], ['H 20 cm', { H: 0.20 }], ['H 25 cm', { H: 0.25 }], ['L 0.20', { L: 0.20 }], ['L 0.40', { L: 0.40 }], ['L 0.60', { L: 0.60 }], ['L 0.80', { L: 0.80 }]],
-    note: '上でカートを止めてから記録開始 → 放す → エンドストップ（磁石かバネ）で止まる。下がった高さ h ＝ L × H ÷ レールの長さ。v は止まる直前の最大。',
+    consts: [['h1', '最高点の高さ h₁', 0.15, 'm', '放す所。カートのシールの高さ'], ['h2', '最下点の高さ h₂', 0.05, 'm', 'エンドストップに当たる直前。同じシールで測る'], ['L', '下る距離', 0.60, 'm', 'レールに沿った距離。角度と加速度に使う'], ['m', 'カートの質量', 0.25, 'kg']],
+    presets: [],
+    note: '上でカートを止めてから記録開始 → 放す → エンドストップ（磁石かバネ）で止まる。下がった高さ h ＝ h₁ − h₂。v は止まる直前の最大。',
     theory(c) {
-      const s = c.H / c.Lr, h = c.L * s, v = Math.sqrt(2 * G * h), a = G * s;
-      return [['角度 θ', Math.asin(Math.min(1, s)) * 180 / Math.PI, '°', 1, s < 0.05], ['下がる高さ h', h, 'm', 3], ['最高速度 √(2gh)', v, 'm/s', 2, v > 2.5],
+      const h = c.h1 - c.h2, s = h / c.L, v = Math.sqrt(2 * G * h), a = G * s;
+      if (h <= 0) return [['下がる高さ h ＝ h₁ − h₂', h, 'm', 3, true]];
+      return [['角度 θ', Math.asin(Math.min(1, s)) * 180 / Math.PI, '°', 1, s < 0.05], ['下がる高さ h ＝ h₁ − h₂', h, 'm', 3], ['最高速度 √(2gh)', v, 'm/s', 2, v > 2.5],
         ['加速度 g sinθ', a, 'm/s²', 2], ['下る時間', Math.sqrt(2 * c.L / a), 's', 2]];
     },
-    thNote: c => c.H / c.Lr < 0.05 ? '。3° より小さいと、転がり摩擦で失う割合が大きくなる' : '',
+    thNote: c => c.h1 > c.h2 && (c.h1 - c.h2) / c.L < 0.05 ? '。3° より小さいと、転がり摩擦で失う割合が大きくなる' : '',
     analyze(d, c) {
       const X = d.X, V = d.V, T = d.T, R = RATE;
+      if (c.h1 <= c.h2) return { err: '最高点の高さが、最下点の高さより低くなっています。' };
       const i0 = firstIdx(X, x => x > 0.003); if (i0 < 0) return { err: 'カートが動いていません。' };
       let im = i0; for (let i = i0; i < V.length; i++) if (V[i] > V[im]) im = i;
-      const s = c.H / c.Lr, hIn = c.L * s, dist = X[im] - X[Math.max(0, i0 - 1)];
+      const hIn = c.h1 - c.h2, s = hIn / c.L, dist = X[im] - X[Math.max(0, i0 - 1)];
       const fi = []; for (let i = i0 + Math.round(0.15 * R); i < im - Math.round(0.1 * R); i++) fi.push(i);
       const fit = linfit(fi.map(i => T[i]), fi.map(i => V[i]));
       const a = fit ? fit.a : null;
@@ -247,7 +249,7 @@ function simFric(c, f0) {
   return finishCart(T, X, F);
 }
 function simSlope(c, mu) {
-  const dt = 1 / RATE, s = c.H / c.Lr, a = G * (s - mu), tHold = 0.4 + Math.random() * 0.4;
+  const dt = 1 / RATE, s = (c.h1 - c.h2) / c.L, a = G * (s - mu), tHold = 0.4 + Math.random() * 0.4;
   let x = 0, v = 0, ph = 'hold', tS = 0; const T = [], X = [], F = [];
   for (let t = 0; t < 6; t += dt) {
     if (ph === 'hold' && t >= tHold) ph = 'down';
@@ -288,7 +290,7 @@ function buildConsts() {
   $('consts').innerHTML = sit().consts.map(([k, n, , u, h]) => `<label class="fld"><span class="lab">${n}${h ? `<small>${h}</small>` : ''}</span><input data-k="${k}" inputmode="decimal" value="${c[k]}"><span class="u">${u}</span><span class="fw" data-w="${k}" role="alert"></span></label>`).join('');
   $('consts').querySelectorAll('input').forEach(inp => inp.oninput = () => {
     const v = parseFloat(inp.value.replace(/[０-９．]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)));
-    if (!isFinite(v) || v <= 0) { showWarn(inp.dataset.k, `数値を入れてください（今は ${consts()[inp.dataset.k]} のまま計算しています）`); return; }
+    if (!isFinite(v) || v < 0 || (v === 0 && inp.dataset.k !== 'h2')) { showWarn(inp.dataset.k, `数値を入れてください（今は ${consts()[inp.dataset.k]} のまま計算しています）`); return; }
     (S.consts[S.sit] = S.consts[S.sit] || {})[inp.dataset.k] = v; save(); renderTheory(); renderWarns();
   });
   $('sitNote').textContent = sit().note;
@@ -297,14 +299,17 @@ function buildConsts() {
 /* 条件の値の警告：ふつうの実験の範囲を外れていたら知らせる（650 kg のような単位の間違い）。止めはしない */
 const RANGE = {
   pull: { m: [0.2, 3], M: [0.01, 1], h: [0.05, 2] },
-  slope: { H: [0.01, 0.8], Lr: [0.3, 3], L: [0.05, 3], m: [0.2, 3] },
+  slope: { h1: [0.01, 1.5], h2: [0, 1.5], L: [0.05, 3], m: [0.2, 3] },
   fric: { m: [0.2, 3], M: [0.01, 1], h: [0.05, 2], f: [0.02, 10] },
   heat: { h: [0.1, 3], N: [1, 1000], c: [0.05, 5], mg: [10, 2000] },
 };
 function warnOf(k, c) {
   const [lo, hi] = RANGE[S.sit][k], v = c[k], u = sit().consts.find(x => x[0] === k)[3];
-  if (S.sit === 'slope' && k === 'L' && v > c.Lr) return 'レールの長さより長くなっています';
-  if (v >= lo && v <= hi) return '';
+  if (v >= lo && v <= hi) {
+    if (S.sit === 'slope' && k === 'h1' && v <= c.h2) return '最下点の高さより低くなっています';
+    if (S.sit === 'slope' && k === 'L' && v < c.h1 - c.h2) return '下がる高さより短くなっています';
+    return '';
+  }
   const alt = u === 'kg' ? [1000, 'g'] : u === 'm' ? [100, 'cm'] : null;
   if (alt && v > hi && v / alt[0] >= lo && v / alt[0] <= hi) return `${v} ${u} になっています。${v} ${alt[1]} なら ${+(v / alt[0]).toPrecision(6)} と入れてください`;
   return `${v} ${u} は${v > hi ? '大き' : '小さ'}すぎませんか`;
@@ -600,6 +605,9 @@ $('btnRaw').onclick = () => {
 };
 
 /* ================= はじめ ================= */
+// 2026-12-24 No.2 の条件を「本の高さ H・レールの長さ Lr」から「h₁・h₂」に変えた。前の形の回は、同じ高さの差（h₂＝0）に直す
+for (const r of S.runs) if (r.sit === 'slope' && r.c.h1 == null) r.c = { h1: +(r.c.L * r.c.H / r.c.Lr).toFixed(4), h2: 0, L: r.c.L, m: r.c.m };
+if (S.consts.slope) { delete S.consts.slope.H; delete S.consts.slope.Lr; }
 // 保存してある回は、解析の結果を作り直す（解析の直しが古い回にも効くように）
 for (const r of S.runs) { try { r.res = SIT[r.sit].analyze(r.d, r.c); } catch (e) { r.res = { err: '解析できませんでした。' }; } }
 if (!CART.supported) $('nobt').hidden = false;
