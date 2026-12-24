@@ -27,15 +27,14 @@ let toastTimer = null;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 3500); }
 
 /* ================= 場面 =================
- * consts: [キー, 名前, 初期値, 単位, 補足]
+ * consts: [キー, 名前, 初期値（kg・m・N）, 補足]   画面の単位は UNIT（質量は g、長さは cm）。計算と保存は kg・m のまま
  * theory(c): [[名前, 値, 単位, 桁, 注意なら true]]
  * analyze(d, c): { rows: [{k, label, unit, th, me, d}], marks, fill }   th があると「ずれ」を出す
  * cols: 記録した回の表に出す行のキー */
 const SIT = {
   pull: {
     tab: 'No.1・3 おもりで引く', dev: 'cart', graphs: ['fx', 'vt'],
-    consts: [['m', 'カートの質量', 0.65, 'kg', '載せたおもりを含む'], ['M', 'つるすおもり', 0.20, 'kg'], ['h', 'おもりの高さ h', 0.50, 'm', '床（クッション）まで。引かれる距離']],
-    presets: [['A', { m: 0.25, M: 0.10, h: 0.50 }], ['B', { m: 0.65, M: 0.10, h: 0.50 }], ['C', { m: 0.65, M: 0.20, h: 0.50 }], ['D', { m: 0.85, M: 0.20, h: 0.50 }]],
+    consts: [['m', '載せたおもりの合計', 0.75, 'カート本体の質量は含めない'], ['M', 'つるすおもり', 0.20], ['h', 'おもりの高さ h', 0.40, 'おもりの底からクッションまで']],
     note: 'おもりを手で支えてから記録開始 → 放す → 床に着いたあと手で受け止める。止まると記録も止まる。W は「放してから、F が下がった所（着地）まで」の F–x の面積。',
     theory(c) {
       const a = c.M * G / (c.m + c.M), T = c.m * a, v = Math.sqrt(2 * a * c.h);
@@ -70,8 +69,7 @@ const SIT = {
   },
   slope: {
     tab: 'No.2 斜面を下る', dev: 'cart', graphs: ['vt'],
-    consts: [['h1', '最高点の高さ h₁', 0.15, 'm', '放す所。カートのシールの高さ'], ['h2', '最下点の高さ h₂', 0.05, 'm', 'エンドストップに当たる直前。同じシールで測る'], ['L', '下る距離', 0.60, 'm', 'レールに沿った距離。角度と加速度に使う'], ['m', 'カートの質量', 0.25, 'kg']],
-    presets: [],
+    consts: [['h1', '最高点の高さ h₁', 0.15, '放す所で、机からシールまで'], ['h2', '最下点の高さ h₂', 0.05, '止まる直前の所で、机から同じシールまで'], ['L', '下る距離', 0.60, '斜面に沿ってカートが動く長さ']],
     note: '上でカートを止めてから記録開始 → 放す → エンドストップ（磁石かバネ）で止まる。下がった高さ h ＝ h₁ − h₂。v は止まる直前の最大。',
     theory(c) {
       const h = c.h1 - c.h2, s = h / c.L, v = Math.sqrt(2 * G * h), a = G * s;
@@ -106,8 +104,7 @@ const SIT = {
   },
   fric: {
     tab: 'No.4 後輪を止めて引く', dev: 'cart', graphs: ['fx', 'vt'],
-    consts: [['m', 'カートの質量', 0.65, 'kg', '載せたおもりを含む'], ['M', 'つるすおもり', 0.20, 'kg'], ['h', 'おもりの高さ h', 0.50, 'm'], ['f', '動摩擦力の見積もり', 1.0, 'N', '理論値の見積もり用。測った値でなくてよい']],
-    presets: [['C', { m: 0.65, M: 0.20, h: 0.50 }], ['f 0.8', { f: 0.8 }], ['f 1.0', { f: 1.0 }], ['f 1.2', { f: 1.2 }]],
+    consts: [['m', '載せたおもりの合計', 0.75, 'カート本体の質量は含めない'], ['M', 'つるすおもり', 0.20], ['h', 'おもりの高さ h', 0.40, 'おもりの底からクッションまで'], ['f', '摩擦力の予想', 1.0, 'わからなければ、このままでよい。測定値の計算には使わない']],
     note: 'エンコーダのない側の車輪をテープで止める。おもりを支えてから記録開始 → 放す → 着地後にすべって止まる（止まると記録も止まる）。f ＝ (W − K) ÷ h、s の理論値 ＝ K ÷ f。',
     theory(c) {
       const a = (c.M * G - c.f) / (c.m + c.M);
@@ -116,7 +113,7 @@ const SIT = {
       return [['加速度 a', a, 'm/s²', 2], ['糸の張力 T', c.M * (G - a), 'N', 2], ['仕事 W ＝ Th', c.M * (G - a) * c.h, 'J', 3], ['着地の速さ v', v, 'm/s', 2],
         ['K ＝ ½mv²', K, 'J', 3], ['すべる距離 s ＝ K ÷ f', s, 'm', 3], ['h ＋ s（レールに収まるか）', c.h + s, 'm', 2, c.h + s > 1.1]];
     },
-    thNote: () => '。f は入れた見積もり',
+    thHead: '摩擦力を予想の値としたとき',
     analyze(d, c) {
       const p = pullCommon(d, c); if (p.err) return p;
       const { i0, iS, iE, iL, W, Fpull, xL } = p, X = d.X, V = d.V, T = d.T, R = RATE;
@@ -134,7 +131,7 @@ const SIT = {
           { k: 'W', label: '仕事 W（F–x の面積）', unit: 'J', me: W, d: 3, raw: true },
           { k: 'v', label: '着地の速さ v', unit: 'm/s', me: vL, d: 3, raw: true },
           { k: 'K', label: 'K ＝ ½mv²', unit: 'J', me: K, d: 3, raw: true, sep: true },
-          { k: 'f', label: '動摩擦力 f ＝ (W − K) ÷ h', unit: 'N', th: c.f, me: f, d: 3 },
+          { k: 'f', label: '動摩擦力 f ＝ (W − K) ÷ h', unit: 'N', me: f, d: 3, raw: true },   // 予想の値とは比べない（当て推量とのずれを赤く出しても意味がない）
           { k: 'f2', label: '着地後の f ＝ m × 減速の加速度（f と比べる）', unit: 'N', th: f, me: f2, d: 3, sep: true },
           { k: 's', label: 'すべった距離 s（理論値は K ÷ f）', unit: 'm', th: K / f, me: s, d: 3 },
           { k: 's2', label: '同じ（理論値は K ÷ 着地後の f）', unit: 'm', th: f2 ? K / f2 : null, me: s, d: 3 },
@@ -148,13 +145,12 @@ const SIT = {
   },
   heat: {
     tab: 'No.5 ボールを落とす（温度）', dev: 'temp', graphs: ['Tt'],
-    consts: [['h', '落とす高さ', 1.00, 'm', '粒が落ちる高さ'], ['N', '落とす回数', 50, '回'], ['c', 'スズの比熱', 0.227, 'J/(g·K)'], ['mg', 'スズの粒の質量', 200, 'g', '計算には使わない（打ち消し合う）。記録用']],
-    presets: [['50 回', { N: 50 }], ['100 回', { N: 100 }], ['h 1.0', { h: 1.0 }], ['h 1.5', { h: 1.5 }]],
+    consts: [['h', '落とす高さ', 1.00, 'ボールの底から床まで'], ['N', '落とす回数', 50], ['c', 'スズの比熱', 0.227, '教科書などの値。測った比熱と比べるために使う']],
     note: '温度センサーを差してから記録開始 → 30 秒ほど待つ → 「落とし始め」→ 落とす →「落とし終わり」→ 2 分ほどそのまま → 停止。温度の上がりは、最高温度と、冷えていく直線を「落とし終わり」まで延ばした値の 2 通りで出す。',
     theory(c) {
       const dT = c.N * G * c.h / (c.c * 1000);
-      return [['1 回で上がる温度', G * c.h / (c.c * 1000), 'K', 4], ['温度の上がり ΔT ＝ Ngh ÷ c', dT, 'K', 2, dT < 1.0], ['1 回の重力による位置エネルギー（粒）', c.mg / 1000 * G * c.h, 'J', 2],
-        ['N 回分', c.N * c.mg / 1000 * G * c.h, 'J', 1]];
+      return [['1 回で上がる温度', G * c.h / (c.c * 1000), 'K', 4], ['温度の上がり ΔT ＝ Ngh ÷ c', dT, 'K', 2, dT < 1.0], ['1 回の重力による位置エネルギー（粒 200 g）', 0.2 * G * c.h, 'J', 2],
+        ['全部の回の合計（粒 200 g）', c.N * 0.2 * G * c.h, 'J', 1]];
     },
     thNote: c => c.N * G * c.h / (c.c * 1000) < 1.0 ? '。1 K より小さいと、センサーの目盛り（0.1 ℃ほど）に対して粗い' : '',
     analyze(d, c) {
@@ -285,33 +281,53 @@ function buildTabs() {
 }
 function buildConsts() {
   const c = consts();
-  $('presets').innerHTML = sit().presets.map(([n], i) => `<button data-i="${i}">${n}</button>`).join('');
-  $('presets').querySelectorAll('button').forEach(b => b.onclick = () => { S.consts[S.sit] = Object.assign(consts(), sit().presets[+b.dataset.i][1]); save(); buildConsts(); renderTheory(); });
-  $('consts').innerHTML = sit().consts.map(([k, n, , u, h]) => `<label class="fld"><span class="lab">${n}${h ? `<small>${h}</small>` : ''}</span><input data-k="${k}" inputmode="decimal" value="${c[k]}"><span class="u">${u}</span><span class="fw" data-w="${k}" role="alert"></span></label>`).join('');
-  $('consts').querySelectorAll('input').forEach(inp => inp.oninput = () => {
-    const v = parseFloat(inp.value.replace(/[０-９．]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)));
-    if (!isFinite(v) || v < 0 || (v === 0 && inp.dataset.k !== 'h2')) { showWarn(inp.dataset.k, `数値を入れてください（今は ${consts()[inp.dataset.k]} のまま計算しています）`); return; }
-    (S.consts[S.sit] = S.consts[S.sit] || {})[inp.dataset.k] = v; save(); renderTheory(); renderWarns();
+  $('consts').innerHTML = sit().consts.map(([k, n, , h]) => `<label class="fld" data-f="${k}"><span class="lab">${n}${h ? `<small>${h}</small>` : ''}</span><input data-k="${k}" inputmode="decimal" value="${disp(k, c[k])}"><span class="u">${UNIT[k].u}</span><span class="si" data-si="${k}"></span><span class="fw" data-w="${k}" role="alert"></span></label>`).join('');
+  $('consts').querySelectorAll('input').forEach(inp => {
+    const k = inp.dataset.k;
+    inp.oninput = () => {
+      const v = parseFloat(inp.value.replace(/[０-９．]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)));
+      if (!isFinite(v) || v < 0 || (v === 0 && !UNIT[k].zero)) { showWarn(k, `数値を入れてください（今は ${withUnit(k, consts()[k])} のまま計算しています）`); return; }
+      (S.consts[S.sit] = S.consts[S.sit] || {})[k] = toSI(k, v); save(); renderTheory(); renderWarns(); renderFig();
+    };
+    inp.onfocus = () => { figOn = k; markFig(); inp.select(); };
+    inp.onblur = () => { figOn = null; markFig(); };
   });
   $('sitNote').textContent = sit().note;
-  renderWarns();
+  renderWarns(); renderFig();
 }
-/* 条件の値の警告：ふつうの実験の範囲を外れていたら知らせる（650 kg のような単位の間違い）。止めはしない */
-const RANGE = {
-  pull: { m: [0.2, 3], M: [0.01, 1], h: [0.05, 2] },
-  slope: { h1: [0.01, 1.5], h2: [0, 1.5], L: [0.05, 3], m: [0.2, 3] },
-  fric: { m: [0.2, 3], M: [0.01, 1], h: [0.05, 2], f: [0.02, 10] },
-  heat: { h: [0.1, 3], N: [1, 1000], c: [0.05, 5], mg: [10, 2000] },
+/* 画面の単位（2026-12-24：kg で入れさせていて、650 g のつもりの 650 が 650 kg になった）。画面の値 ＝ (SI − base) × f
+ * m は「載せたおもり」だけを入れてもらい、カート本体（公称 0.25 kg）はここで足す。zero：0 を入れてよい */
+const CART_KG = 0.25;
+const UNIT = {
+  m: { u: 'g', f: 1000, base: CART_KG, zero: true, s: '載せた' }, M: { u: 'g', f: 1000, s: 'つるす' },
+  h: { u: 'cm', f: 100, s: '高さ' }, h1: { u: 'cm', f: 100, s: 'h₁' }, h2: { u: 'cm', f: 100, zero: true, s: 'h₂' }, L: { u: 'cm', f: 100, s: '下る距離' },
+  f: { u: 'N', f: 1, s: '摩擦力の予想' }, N: { u: '回', f: 1, s: '回数' }, c: { u: 'J/(g·K)', f: 1, s: '比熱' },
 };
+const disp = (k, si) => +((si - (UNIT[k].base || 0)) * UNIT[k].f).toPrecision(8);
+const toSI = (k, v) => +(v / UNIT[k].f + (UNIT[k].base || 0)).toPrecision(10);
+const withUnit = (k, si) => `${disp(k, si)} ${UNIT[k].u}`;
+/* 装置図：欄を選ぶと図の同じ所に色が付き、図の値を押すとその欄に移る */
+let figOn = null;
+function renderFig() {
+  const c = consts();
+  $('fig').innerHTML = FIGS[S.sit](Object.fromEntries(sit().consts.map(([k]) => [k, withUnit(k, c[k])])));
+  $('fig').querySelectorAll('.pill, .part').forEach(g => g.onclick = () => $('consts').querySelector(`input[data-k="${g.dataset.f}"]`).focus());
+  for (const [k] of sit().consts) $('consts').querySelector(`[data-si="${k}"]`).textContent = k === 'm' ? `カート本体 ${CART_KG * 1000} g を足して m ＝ ${+c.m.toPrecision(6)} kg` : '';
+  markFig();
+}
+function markFig() { document.querySelectorAll('.cond [data-f]').forEach(e => e.classList.toggle('on', e.dataset.f === figOn)); }
+/* 条件の値の警告：ふつうの実験の範囲（画面の単位）を外れていたら知らせる。止めはしない */
+const RANGE = { m: [10, 3000], M: [10, 1000], h: [5, 300], h1: [0.5, 150], h2: [0.5, 150], L: [5, 300], f: [0.02, 10], N: [1, 1000], c: [0.05, 5] };
 function warnOf(k, c) {
-  const [lo, hi] = RANGE[S.sit][k], v = c[k], u = sit().consts.find(x => x[0] === k)[3];
-  if (v >= lo && v <= hi) {
-    if (S.sit === 'slope' && k === 'h1' && v <= c.h2) return '最下点の高さより低くなっています';
-    if (S.sit === 'slope' && k === 'L' && v < c.h1 - c.h2) return '下がる高さより短くなっています';
+  const [lo, hi] = RANGE[k], { u, zero } = UNIT[k], v = disp(k, c[k]);
+  if ((v >= lo && v <= hi) || (zero && v === 0)) {
+    if (k === 'h1' && c.h1 <= c.h2) return '最下点の高さより低くなっています';
+    if (k === 'L' && c.L < c.h1 - c.h2) return '下がる高さより短くなっています';
     return '';
   }
-  const alt = u === 'kg' ? [1000, 'g'] : u === 'm' ? [100, 'cm'] : null;
-  if (alt && v > hi && v / alt[0] >= lo && v / alt[0] <= hi) return `${v} ${u} になっています。${v} ${alt[1]} なら ${+(v / alt[0]).toPrecision(6)} と入れてください`;
+  if (v < 0) return 'この回の質量は、カート本体（250 g）より小さくなっています';
+  const alt = u === 'g' ? [1000, 'kg'] : u === 'cm' ? [100, 'm'] : null, w = alt && +(v * alt[0]).toPrecision(8);
+  if (alt && v < lo && w >= lo && w <= hi) return `${v} ${u} になっています。${v} ${alt[1]} なら ${w} と入れてください`;
   return `${v} ${u} は${v > hi ? '大き' : '小さ'}すぎませんか`;
 }
 function showWarn(k, msg) {
@@ -323,9 +339,9 @@ function renderWarns() { const c = consts(); for (const [k] of sit().consts) sho
 function renderRecalc() {
   const r = curRun, box = $('recalc'); box.innerHTML = '';
   if (!r || r.sit !== S.sit) return;
-  const c = consts(), diff = sit().consts.filter(([k]) => c[k] !== r.c[k]);
+  const c = consts(), diff = sit().consts.filter(([k]) => Math.abs(c[k] - r.c[k]) > 1e-9);
   if (!diff.length) return;
-  box.innerHTML = `<button class="ghost" id="btnRecalc">左の条件で計算し直す（${diff.map(([k]) => `${k} ${r.c[k]} → ${c[k]}`).join('、')}）</button><button class="ghost" id="btnLoadC">この回の条件を左に入れる</button>`;
+  box.innerHTML = `<button class="ghost" id="btnRecalc">左の条件で計算し直す（${diff.map(([k]) => `${UNIT[k].s} ${disp(k, r.c[k])} → ${withUnit(k, c[k])}`).join('、')}）</button><button class="ghost" id="btnLoadC">この回の条件を左に入れる</button>`;
   $('btnRecalc').onclick = () => {
     if (recording) return toast('記録を止めてから使います。');
     r.c = consts(); r.res = SIT[r.sit].analyze(r.d, r.c); save(); renderResult(); renderRuns(); draw(); toast(`${r.no} 回目を計算し直しました。`);
@@ -336,7 +352,7 @@ function renderTheory() {
   const c = consts();
   $('theory').innerHTML = sit().theory(c).map(([n, v, u, d, w]) => `<tr class="${w ? 'warn' : ''}"><td>${n}</td><td>${fmt(v, d)}</td><td>${u}</td></tr>`).join('');
   $('thNote').textContent = sit().thNote ? sit().thNote(c) : '';
-  $('thHead').textContent = sit().dev === 'temp' ? '熱が逃げない' : '摩擦なし';
+  $('thHead').textContent = sit().thHead || (sit().dev === 'temp' ? '熱が逃げないとき' : '摩擦がないとき');
   renderRecalc();
 }
 const devCls = p => p == null ? '' : Math.abs(p) <= 3 ? 'dev-good' : Math.abs(p) <= 10 ? 'dev-mid' : 'dev-bad';
@@ -353,7 +369,7 @@ function renderResult() {
       + `<td class="pct ${devCls(p)}">${p != null ? (p > 0 ? '+' : '') + p.toFixed(1) + ' %' : ''}</td><td class="sub">${x.unit}</td></tr>`;
   }).join('');
 }
-const constStr = r => SIT[r.sit].consts.map(([k, n, , u]) => `${k}=${r.c[k]}`).join('　');
+const constStr = r => SIT[r.sit].consts.map(([k]) => `${UNIT[k].s} ${withUnit(k, r.c[k])}`).join('　');
 const lastRun = () => { const l = S.runs.filter(r => r.sit === S.sit); return l[l.length - 1] || null; };
 function renderRuns() {
   const s = sit(), list = S.runs.map((r, i) => [r, i]).filter(([r]) => r.sit === S.sit);
@@ -590,10 +606,10 @@ function download(name, text) {
 $('btnCsv').onclick = () => {
   const list = S.runs.filter(r => r.sit === S.sit && !r.res.err); if (!list.length) return toast('記録した回がありません。');
   const s = sit(), rows0 = list[0].res.rows;
-  const lines = [['回', '見本', ...s.consts.map(([k, n, , u]) => `${n}〔${u}〕`), ...rows0.flatMap(x => x.th != null ? [`${x.label}〔${x.unit}〕`, '理論値', 'ずれ〔%〕'] : [`${x.label}〔${x.unit}〕`])].join(',')];
+  const lines = [['回', '見本', ...s.consts.map(([k, n]) => `${n}〔${UNIT[k].u}〕`), ...rows0.flatMap(x => x.th != null ? [`${x.label}〔${x.unit}〕`, '理論値', 'ずれ〔%〕'] : [`${x.label}〔${x.unit}〕`])].join(',')];
   for (const r of list) {
     const m = Object.fromEntries(r.res.rows.map(x => [x.k, x]));
-    lines.push([r.no, r.demo ? '見本' : '', ...s.consts.map(([k]) => r.c[k]), ...rows0.flatMap(x => { const y = m[x.k] || {}; const p = pctOf(y); return x.th != null ? [fmt(y.me, x.d + 1), fmt(y.th, x.d + 1), p != null ? p.toFixed(2) : ''] : [fmt(y.me, x.d + 1)]; })].join(','));
+    lines.push([r.no, r.demo ? '見本' : '', ...s.consts.map(([k]) => disp(k, r.c[k])), ...rows0.flatMap(x => { const y = m[x.k] || {}; const p = pctOf(y); return x.th != null ? [fmt(y.me, x.d + 1), fmt(y.th, x.d + 1), p != null ? p.toFixed(2) : ''] : [fmt(y.me, x.d + 1)]; })].join(','));
   }
   download(`予備実験_${s.tab.split(' ')[0]}.csv`, lines.join('\n'));
 };
