@@ -55,7 +55,10 @@ table{border-collapse:collapse;width:100%}
 .rec{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700;font-size:17px;min-width:8em;min-height:48px}
 .rec.on{background:var(--rec);border-color:var(--rec)}
 .mark{font-weight:700;border-color:var(--T);color:var(--T);min-height:48px}
-.mark.done{background:var(--T);color:#fff}
+.mark:not(:disabled){background:var(--T);color:#fff}
+.steps{margin:14px 0 0;padding:0 0 0 1.6em;font-size:14px;line-height:1.5;color:var(--sub)} .steps li{padding:3px 8px;border-radius:6px}
+.steps li.now{background:#f1e8f8;color:var(--ink);font-weight:700} .steps li.past{opacity:.55} .steps em{font-style:normal;color:var(--T);margin-left:.8em}
+.fitbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:6px;font-size:13px;color:var(--sub)} .fitbar:empty{display:none} .fitbar b{color:var(--bad)}
 .ghost{font-size:14px}
 .live{font-size:15px;color:var(--sub);white-space:nowrap}
 .charts{display:grid;grid-template-columns:1fr 1fr;gap:10px}

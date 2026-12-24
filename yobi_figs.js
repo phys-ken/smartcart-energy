@@ -57,16 +57,20 @@ const FIGS = (() => {
       + dot(ax, ay) + dot(bx, by)
       + txt(ax - 6, 34, '放す所') + txt(430, 112, '止まる直前', 'middle') + `<path d="M62,${ay - 16}L${ax - 7},${ay - 2}" stroke="#d00000" stroke-width="1"/>` + txt(58, ay - 14, 'シール', 'end', '#d00000'));
   }
+  // No.5：差して測る → 抜いて落とす → すぐ差して測る（2026-12-25 先生の手順）
   function heat(V) {
     const grains = (x, y) => [[-13, 6], [-4, 12], [6, 11], [14, 5], [0, 3], [-9, -3], [9, -4]].map(([a, b]) => `<circle cx="${x + a}" cy="${y + b}" r="4.2"/>`).join('');
     const ball = (x, y, gh) => `<circle cx="${x}" cy="${y}" r="24" fill="#fff" stroke="${INK}" stroke-width="2" ${gh ? 'stroke-dasharray="5 4"' : ''}/><g class="part" data-f="c">${grains(x, y)}</g>`;
-    return svg(520, 262, 'ボールを落とす図',
-      `<line x1="20" y1="236" x2="500" y2="236" stroke="${INK}" stroke-width="2"/>` + txt(28, 254, '床', 'start')
-      + ball(210, 46) + ball(210, 211, true)
-      + `<path d="M210,82V174M204,165L210,174L216,165" fill="none" stroke="${INK}" stroke-width="2"/>`
-      + pill('N', 296, 128, `落とす回数 ${V.N}`)
-      + dash(128, 70, 186, 70) + dim('h', 134, 71, 134, 235) + pill('h', 72, 152, `高さ ${V.h}`)
-      + `<path d="M232,40L262,30" stroke="${SUB}" stroke-width="1"/>` + pill('c', 372, 28, `スズの比熱 ${V.c}`));
+    const probe = (x, y) => `<path d="M${x},${y - 62}V${y + 4}" stroke="#7a3fb0" stroke-width="4"/><rect x="${x - 9}" y="${y - 98}" width="18" height="38" rx="4" fill="#e9dcf4" stroke="${INK}" stroke-width="1.8"/>`;
+    const next = x => `<path d="M${x},120h22m-8,-7l8,7l-8,7" fill="none" stroke="${SUB}" stroke-width="2.4"/>`;
+    const cap = (x, t) => `<text x="${x}" y="254" text-anchor="middle" font-size="14" font-weight="700" fill="${INK}">${t}</text>`;
+    return svg(540, 262, 'ボールを落とす実験の図',
+      ball(56, 146) + probe(56, 146) + txt(56, 40, '温度計') + cap(58, '① 差して測る') + next(94)
+      + `<line x1="136" y1="232" x2="356" y2="232" stroke="${INK}" stroke-width="2.4"/>`
+      + ball(268, 36) + ball(268, 207, true) + `<path d="M268,70V172M262,163L268,172L274,163" fill="none" stroke="${INK}" stroke-width="2"/>`
+      + dash(226, 60, 246, 60) + dim('h', 232, 61, 232, 231) + pill('h', 178, 150, `高さ ${V.h}`) + pill('N', 318, 122, V.N) + cap(246, '② 抜いて落とす') + next(368)
+      + ball(446, 146) + probe(446, 146) + cap(446, '③ すぐ差して測る')
+      + `<path d="M446,170V192" stroke="${SUB}" stroke-width="1" stroke-dasharray="4 3"/>` + pill('c', 440, 206, `比熱 ${V.c}`));
   }
   return { pull: V => pulley(V, false), fric: V => pulley(V, true), slope, heat };
 })();

@@ -146,41 +146,46 @@ const SIT = {
   heat: {
     tab: 'No.5 ボールを落とす（温度）', dev: 'temp', graphs: ['Tt'],
     consts: [['h', '落とす高さ', 1.00, 'ボールの底から床まで'], ['N', '落とす回数', 50], ['c', 'スズの比熱', 0.227, '教科書などの値。測った比熱と比べるために使う']],
-    note: '温度センサーを差してから記録開始 → 30 秒ほど待つ → 「落とし始め」→ 落とす →「落とし終わり」→ 2 分ほどそのまま → 停止。温度の上がりは、最高温度と、冷えていく直線を「落とし終わり」まで延ばした値の 2 通りで出す。',
+    note: 'ボールはかたい床に落とす。落下直後の温度 T₂ は、差したあとゆっくり下がる部分の直線を、「温度計を差す」を押した時刻まで延ばして読む。',
+    steps: [['温度計をボールに差して「記録開始」。温度が落ち着くまで待つ', '記録開始'], ['「温度計を抜く」を押してから抜き、決めた回数だけ落とす', '温度計を抜く'],
+      ['落とし終わったら「温度計を差す」を押し、すぐに差す', '温度計を差す'], ['そのまま 5 分ほど待って「停止」', '停止']],
     theory(c) {
       const dT = c.N * G * c.h / (c.c * 1000);
       return [['1 回で上がる温度', G * c.h / (c.c * 1000), 'K', 4], ['温度の上がり ΔT ＝ Ngh ÷ c', dT, 'K', 2, dT < 1.0], ['1 回の重力による位置エネルギー（粒 200 g）', 0.2 * G * c.h, 'J', 2],
         ['全部の回の合計（粒 200 g）', c.N * 0.2 * G * c.h, 'J', 1]];
     },
-    thNote: c => c.N * G * c.h / (c.c * 1000) < 1.0 ? '。1 K より小さいと、センサーの目盛り（0.1 ℃ほど）に対して粗い' : '',
+    // 2026-12-25 先生の手順に直した：差して測る → 抜いて落とす → すぐ差して測る → 下がっていく直線を落下直後まで延ばす。
+    // （前は差したまま落とす前提だった）。ms＝抜いた時刻、me＝落とし終わって差した時刻。間の温度は空気や手の温度なので null
     analyze(d, c) {
       const { t, T, ms, me } = d;
-      if (ms == null || me == null) return { err: '「落とし始め」と「落とし終わり」を押していません。' };
-      const pre = t.map((x, i) => i).filter(i => t[i] < ms && t[i] >= ms - 30);
-      if (pre.length < 3) return { err: '「落とし始め」の前のデータが足りません（記録開始から 10 秒以上待ってから落とす）。' };
-      const T0 = mean(pre.map(i => T[i]));
-      const post = t.map((x, i) => i).filter(i => t[i] >= me);
-      if (post.length < 3) return { err: '「落とし終わり」のあとのデータが足りません。' };
-      let iM = post[0]; for (const i of post) if (T[i] > T[iM]) iM = i;
-      const tEnd = t[t.length - 1], from = Math.max(t[iM], me + (tEnd - me >= 40 ? 10 : 5));
-      const fi = post.filter(i => t[i] >= from);
-      const fit = linfit(fi.map(i => t[i]), fi.map(i => T[i]));
-      const dTth = c.N * G * c.h / (c.c * 1000), dTm = T[iM] - T0, dTe = fit ? fit.at(me) - T0 : null;
+      if (ms == null || me == null) return { err: '「温度計を抜く」と「温度計を差す」の両方を押した記録ではないので、計算できません。' };
+      const idx = f => t.map((_, i) => i).filter(i => T[i] != null && f(t[i]));
+      const pre = idx(x => x < ms && x >= ms - 10), post = idx(x => x >= me);
+      if (pre.length < 3) return { err: '落とす前の温度のデータが足りません。温度計を差して、温度が落ち着いてから抜きます。' };
+      if (post.length < 20) return { err: '落としたあとの温度のデータが足りません。差してから 5 分ほど待って停止します。' };
+      const T0 = mean(pre.map(i => T[i])), tEnd = t[post[post.length - 1]];
+      const fitOf = (a, b) => { const k = post.filter(i => t[i] >= a && t[i] <= b); return linfit(k.map(i => t[i]), k.map(i => T[i])); };
+      let [a, b] = d.fr || autoRange(me, tEnd, fitOf);
+      const fit = fitOf(a, b);
+      let iM = post[0]; for (const i of post) if (t[i] >= me + 10 && T[i] > (t[iM] >= me + 10 ? T[iM] : -Infinity)) iM = i;
+      const dTth = c.N * G * c.h / (c.c * 1000), Te = fit ? fit.at(me) : null, dTe = fit ? Te - T0 : null, dTm = T[iM] - T0;
       const cOf = dT => dT > 0 ? c.N * G * c.h / dT / 1000 : null;
+      const warn = !fit ? '直線を引けません。範囲を広げてください。' : fit.a >= 0 ? 'この範囲では温度が下がっていません。範囲を右にずらすか、もっと長く測ってください。'
+        : tEnd - me < 150 ? '差してからの時間が短いので、直線が正しくないおそれがあります（5 分ほど測る）。' : '';
       return {
         rows: [
-          { k: 'T0', label: '落とす前の温度（平均）', unit: '℃', me: T0, d: 2, raw: true },
-          { k: 'dTm', label: 'ΔT（最高温度で読む）', unit: 'K', th: dTth, me: dTm, d: 2 },
-          { k: 'dTe', label: 'ΔT（直線を延ばして読む）', unit: 'K', th: dTth, me: dTe, d: 2, sep: true },
-          { k: 'cm', label: '比熱（最高温度から）', unit: 'J/(g·K)', th: c.c, me: cOf(dTm), d: 3 },
-          { k: 'ce', label: '比熱（延ばした直線から）', unit: 'J/(g·K)', th: c.c, me: cOf(dTe), d: 3 },
+          { k: 'T0', label: '落とす前の温度 T₁（抜く前 10 秒の平均）', unit: '℃', me: T0, d: 2, raw: true },
+          { k: 'Te', label: '落下直後の温度 T₂（直線を延ばした値）', unit: '℃', me: Te, d: 2, raw: true },
+          { k: 'dTe', label: '温度の上がり ΔT ＝ T₂ − T₁', unit: 'K', th: dTth, me: dTe, d: 2 },
+          { k: 'ce', label: '比熱 c ＝ Ngh ÷ ΔT', unit: 'J/(g·K)', th: c.c, me: cOf(dTe), d: 3, sep: true },
           { k: 'cool', label: '冷える速さ（直線の傾き）', unit: 'K/分', me: fit ? fit.a * 60 : null, d: 3, raw: true },
+          { k: 'cm', label: '参考：最高温度で読んだときの比熱', unit: 'J/(g·K)', th: c.c, me: cOf(dTm), d: 3 },
         ],
-        marksT: [{ t: ms, label: '始め' }, { t: me, label: '終わり' }], base: { t0: Math.max(t[0], ms - 30), t1: ms, T: T0 },
-        fit: fit ? { fit, t0: me, t1: tEnd } : null, peak: { t: t[iM], T: T[iM] },
+        base: { t0: pre.length ? t[pre[0]] : ms, t1: ms, T: T0 }, me, tEnd, range: [a, b], warn, Te,
+        fit: fit ? { fit, t0: me, t1: b } : null,
       };
     },
-    cols: ['T0', 'dTm', 'dTe', 'cm', 'ce'],
+    cols: ['T0', 'Te', 'dTe', 'ce', 'cm'],
     sim(c) { return simHeat(c); },
   },
 };
@@ -255,16 +260,29 @@ function simSlope(c, mu) {
   }
   return finishCart(T, X, F);
 }
-function simHeat(c) {
-  const room = 20 + Math.random() * 3, k = 0.0025, per = c.N * G * c.h / (c.c * 1000) * (0.8 + Math.random() * 0.1) / c.N;
-  const ms = 40, dur = c.N * 1.6, me = ms + dur, t = [], T = [];
-  let Tc = room - 0.3;
-  for (let s = 0; s < me + 150; s += 0.5) {
-    if (s >= ms && s < me && Math.floor((s - ms) / 1.6) !== Math.floor((s - 0.5 - ms) / 1.6)) Tc += per;
-    Tc += -k * (Tc - room) * 0.5;
-    t.push(s); T.push(Math.round((Tc + rnd(0.02)) * 100) / 100);
+// 直線に使う範囲（自動）：差してから 60 秒より後で、前半と後半の傾きがそろう所から終わりまで。
+// 差してすぐは、温度計が粒の温度に追いつく途中（手で温まった温度計なら下がりながら追いつく）なので使わない
+function autoRange(me, tEnd, fitOf) {
+  // 4 分以上測ってあれば 120 秒より後だけを見る（ナリカの記録例は最高温度まで約 50 秒、直線は 150〜300 秒）
+  for (let a = me + (tEnd - me >= 240 ? 120 : 60); a <= tEnd - 60; a += 5) {
+    const m = (a + tEnd) / 2, f1 = fitOf(a, m), f2 = fitOf(m, tEnd), f = fitOf(a, tEnd);
+    if (f && f1 && f2 && f.a < 0 && f1.a < 0 && f2.a < 0 && Math.abs(f1.a - f2.a) < Math.max(0.35 * Math.abs(f.a), 0.03 / 60)) return [a, tEnd];
   }
-  return { t, T, ms, me };
+  return [Math.max(me + (tEnd - me) / 2, Math.min(me + 150, tEnd - 60)), tEnd];
+}
+// 見本：差して測る → 抜いて 1 回 3 秒で落とす → 差して 5 分。温度計は 12 秒ほどの遅れで粒の温度に追いつき、抜いている間は手で少し温まる
+function simHeat(c) {
+  const room = 20 + Math.random() * 3, k = 0.0012, per = G * c.h / (c.c * 1000) * (0.8 + Math.random() * 0.1);
+  const ms = 60, me = ms + Math.min(c.N, 200) * 3, dt = 0.5, t = [], T = [];
+  let ball = room, pr = room + 0.8, truth = null;
+  for (let s = 0; s <= me + 300; s += dt) {
+    const out = s >= ms && s < me;
+    if (out && Math.floor((s - ms) / 3) !== Math.floor((s - dt - ms) / 3)) ball += per * c.N / Math.min(c.N, 200);
+    ball -= k * (ball - room) * dt; pr += ((out ? room + 2 : ball) - pr) / 12 * dt;
+    if (truth == null && s >= me) truth = ball;
+    t.push(s); T.push(out ? null : Math.round((pr + rnd(0.015)) * 100) / 100);
+  }
+  return { t, T, ms, me, truth };
 }
 function velocity(X) {
   const k = Math.max(1, Math.round(0.02 * RATE)), n = X.length;
@@ -406,7 +424,8 @@ function confirmDel(r) { if (delArm === r) { delArm = null; return true; } delAr
 function render() {
   buildTabs(); buildConsts(); renderTheory(); renderResult(); renderRuns();
   const s = sit(), heat = s.dev === 'temp';
-  $('btnMarkS').hidden = $('btnMarkE').hidden = !heat;
+  $('btnMarkS').hidden = $('btnMarkE').hidden = $('btnUndo').hidden = $('steps').hidden = !heat;
+  if (heat) renderSteps();
   $('charts').classList.toggle('one', s.graphs.length === 1);
   refreshDev(); draw();
 }
@@ -422,7 +441,7 @@ function plot(cv, xs, ys, o) {
   let x0 = o.x0 ?? 0, x1 = 1, y0 = o.y0 ?? 0, y1 = 1;
   if (pts.length) {
     x0 = Math.min(x0, ...pts.map(p => p[0])); x1 = Math.max(...pts.map(p => p[0]));
-    y0 = o.y0 != null ? Math.min(o.y0, ...pts.map(p => p[1])) : Math.min(...pts.map(p => p[1])); y1 = Math.max(...pts.map(p => p[1]));
+    y0 = o.y0 != null ? Math.min(o.y0, ...pts.map(p => p[1])) : Math.min(...pts.map(p => p[1])); y1 = Math.max(...pts.map(p => p[1]), ...(o.inc || []));
     if (x1 - x0 < 1e-6) x1 = x0 + 1; if (y1 - y0 < 1e-6) { y1 += 0.5; y0 -= 0.5; }
     const py = (y1 - y0) * 0.1; y1 += py; if (o.y0 == null || y0 < 0) y0 -= py;
   }
@@ -443,27 +462,43 @@ function plot(cv, xs, ys, o) {
   }
   if (o.extra) o.extra(g, X, Y);
   g.strokeStyle = o.color; g.lineWidth = 1.8; g.beginPath();
-  pts.forEach((p, i) => i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke();
+  let pen = false;                        // 値のない所（温度計を抜いている間）は線をつながない
+  for (let i = 0; i < xs.length; i++) { if (ys[i] == null) { pen = false; continue; } if (pen) g.lineTo(X(xs[i]), Y(ys[i])); else g.moveTo(X(xs[i]), Y(ys[i])); pen = true; }
+  g.stroke();
   for (const m of o.marks || []) {
     if (m.x == null || !isFinite(m.x)) continue;
     g.strokeStyle = '#16191d'; g.setLineDash([4, 3]); g.lineWidth = 1; g.beginPath(); g.moveTo(X(m.x), T); g.lineTo(X(m.x), H - B); g.stroke(); g.setLineDash([]);
     g.fillStyle = '#16191d'; g.textAlign = 'center'; g.fillText(m.label, X(m.x), T - 6);
   }
+  if (o.over) o.over(g, X, Y, T, H - B);
+  return { X, ix: px => x0 + (px - L) / (W - L - R) * (x1 - x0) };
 }
 function draw() {
   const s = sit(), r = recording ? recRun : (curRun && curRun.sit === S.sit ? curRun : null), a = r && !recording ? r.res : null;
   const empty = s.dev === 'temp' ? (TEMP.connected ? '記録開始を押す' : '温度センサーを接続するか、見本データで試す') : (CART.connected ? '記録開始を押す' : 'カートを接続するか、見本データで試す');
   if (s.dev === 'temp') {
     const d = r ? r.d : { t: [], T: [] };
-    const marks = [{ x: d.ms, label: '始め' }, { x: d.me, label: '終わり' }];
-    plot($('cv1'), d.t, d.T, { xl: 't〔s〕', yl: 'T〔℃〕', color: '#7a3fb0', y0: null, marks, empty, extra: a && !a.err ? (g, X, Y) => {
-      g.lineWidth = 1.5; g.strokeStyle = '#5e6670'; g.setLineDash([6, 4]);
-      if (a.fit) { g.beginPath(); g.moveTo(X(a.fit.t0), Y(a.fit.fit.at(a.fit.t0))); g.lineTo(X(a.fit.t1), Y(a.fit.fit.at(a.fit.t1))); g.stroke(); }
-      g.beginPath(); g.moveTo(X(a.base.t0), Y(a.base.T)); g.lineTo(X(d.me), Y(a.base.T)); g.stroke(); g.setLineDash([]);
-      g.fillStyle = '#7a3fb0'; g.beginPath(); g.arc(X(a.peak.t), Y(a.peak.T), 4, 0, 7); g.fill();
+    const marks = [{ x: d.ms, label: '抜く' }, { x: d.me, label: '差す（落下直後）' }], ok = a && !a.err;
+    heatMap = plot($('cv1'), d.t, d.T, { xl: 't〔s〕', yl: 'T〔℃〕', color: '#7a3fb0', y0: null, marks, empty, inc: ok && a.Te != null ? [a.Te] : [], over: ok ? (g, X, Y, top, bot) => {
+      const red = '#c2410c', [ra, rb] = a.range;
+      g.fillStyle = 'rgba(194,65,12,.08)'; g.fillRect(X(ra), top, X(rb) - X(ra), bot - top);           // 直線に使う範囲
+      g.lineWidth = 1.2; g.strokeStyle = '#5e6670'; g.setLineDash([6, 4]);
+      g.beginPath(); g.moveTo(X(a.base.t0), Y(a.base.T)); g.lineTo(X(d.me), Y(a.base.T)); g.stroke();  // 落とす前の温度
+      g.strokeStyle = red; g.lineWidth = 2;
+      if (a.fit) {
+        const f = a.fit.fit; g.beginPath(); g.moveTo(X(d.me), Y(f.at(d.me))); g.lineTo(X(ra), Y(f.at(ra))); g.stroke(); g.setLineDash([]);
+        g.beginPath(); g.moveTo(X(ra), Y(f.at(ra))); g.lineTo(X(rb), Y(f.at(rb))); g.stroke();
+        g.fillStyle = red; g.beginPath(); g.arc(X(d.me), Y(a.Te), 5, 0, 7); g.fill();
+        g.font = 'bold 13px system-ui, sans-serif'; g.textAlign = 'right'; g.fillText(`T₂ ${a.Te.toFixed(2)} ℃`, X(d.me) - 9, Y(a.Te) + 5);
+        g.textAlign = 'left'; g.fillStyle = '#16191d'; g.fillText(`T₁ ${a.base.T.toFixed(2)} ℃`, X(d.ms) + 8, Y(a.base.T) - 7);
+      }
+      g.setLineDash([]);
+      for (const x of [ra, rb]) { g.strokeStyle = red; g.lineWidth = 1.5; g.beginPath(); g.moveTo(X(x), top); g.lineTo(X(x), bot); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(X(x), bot - 14, 9, 0, 7); g.fill(); g.lineWidth = 2.5; g.stroke(); }   // つまみ
     } : null });
+    renderFitBar(ok && !recording ? r : null);
     return;
   }
+  renderFitBar(null);
   const d = r ? r.d : { T: [], X: [], F: [], V: [] };
   const mk = (a && !a.err && a.marks) || [];
   if (s.graphs[0] === 'fx') {
@@ -474,6 +509,28 @@ function draw() {
   }
 }
 const fitLine = a => a && !a.err && a.fit ? (g, X, Y) => { g.strokeStyle = '#5e6670'; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(X(a.fit.t0), Y(a.fit.fit.at(a.fit.t0))); g.lineTo(X(a.fit.t1), Y(a.fit.fit.at(a.fit.t1))); g.stroke(); g.setLineDash([]); } : null;
+/* No.5：直線に使う範囲。グラフのつまみを左右に動かして変える（動かした範囲は回ごとに保存） */
+let heatMap = null, drag = null;
+function renderFitBar(r) {
+  const a = r && r.res;
+  $('fitbar').innerHTML = !a ? '' : `<span>直線に使う範囲：差してから ${Math.round(a.range[0] - a.me)}〜${Math.round(a.range[1] - a.me)} 秒（グラフの ○ を左右に動かして変更）</span>`
+    + (r.d.fr ? '<button class="ghost" id="btnAutoFit">自動の範囲に戻す</button>' : '') + (a.warn ? `<b>${a.warn}</b>` : '');
+  if (r && r.d.fr) $('btnAutoFit').onclick = () => { delete r.d.fr; refit(r); save(); renderRuns(); };
+}
+function refit(r) { r.res = SIT.heat.analyze(r.d, r.c); renderResult(); draw(); }
+$('cv1').addEventListener('pointerdown', e => {
+  const r = curRun; if (S.sit !== 'heat' || recording || !heatMap || !r || r.sit !== 'heat' || r.res.err) return;
+  const px = e.clientX - $('cv1').getBoundingClientRect().left, dist = r.res.range.map(x => Math.abs(heatMap.X(x) - px)), k = dist[0] <= dist[1] ? 0 : 1;
+  if (dist[k] > 30) return;
+  drag = { r, k }; try { $('cv1').setPointerCapture(e.pointerId); } catch (_) {} e.preventDefault();
+});
+$('cv1').addEventListener('pointermove', e => {
+  if (!drag || !heatMap) return;
+  const { r, k } = drag, { me, tEnd, range } = r.res, x = heatMap.ix(e.clientX - $('cv1').getBoundingClientRect().left), f = [...range];
+  f[k] = Math.round(k ? Math.min(tEnd, Math.max(f[0] + 20, x)) : Math.max(me, Math.min(f[1] - 20, x)));   // 20 秒より狭くしない
+  r.d.fr = f; refit(r);
+});
+for (const ev of ['pointerup', 'pointercancel']) $('cv1').addEventListener(ev, () => { if (drag) { drag = null; save(); renderRuns(); } });
 window.addEventListener('resize', () => draw());
 
 /* ================= 機器 ================= */
@@ -568,17 +625,19 @@ function startRec() {
   } else {
     recRun = newRun({ t: [], T: [], ms: null, me: null });
     const d = recRun.d, t0 = performance.now();
-    TEMP.onSample = (T, now) => { d.t.push(+((now - t0) / 1000).toFixed(2)); d.T.push(T); };
-    $('btnMarkS').classList.remove('done'); $('btnMarkE').classList.remove('done');
+    // 温度計を抜いている間（ms から me まで）は、空気や手の温度なので残さない
+    TEMP.onSample = (T, now) => { d.t.push(+((now - t0) / 1000).toFixed(2)); d.T.push(d.ms != null && d.me == null ? null : +T.toFixed(3)); };
+    recT0 = t0;
     recording = setInterval(() => {
-      draw(); const n = d.t.length;
-      $('live').textContent = n ? `${d.t[n - 1].toFixed(0)} s　${d.T[n - 1].toFixed(2)} ℃` : '';
+      draw(); renderSteps(); const n = d.t.length;
+      $('live').textContent = performance.now() - TEMP.lastAt > 5000 ? '温度センサーからデータが届いていません' : TEMP.T != null ? `${TEMP.T.toFixed(2)} ℃` : '';
       $('tNow').textContent = TEMP.T != null ? `${TEMP.T.toFixed(2)} ℃` : '';
-      if (n && d.t[n - 1] > 1200) stopRec();
+      if (n && d.t[n - 1] > 2400) stopRec();
     }, 500);
-    recRun.t0 = t0;
+    // 数分かかるので、画面が消えて接続が切れるのを防ぐ（使えないブラウザでは何もしない）
+    if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { if (recording) wake = w; else w.release(); }).catch(() => {});
   }
-  $('btnRec').textContent = '停止'; $('btnRec').classList.add('on'); refreshDev(); draw();
+  $('btnRec').textContent = '停止'; $('btnRec').classList.add('on'); refreshDev(); draw(); if (s.dev === 'temp') renderSteps();
 }
 function stopRec() {
   if (!recording) return;
@@ -586,18 +645,32 @@ function stopRec() {
   CART.onSample = null; TEMP.onSample = null;
   $('btnRec').textContent = '記録開始'; $('btnRec').classList.remove('on'); $('live').textContent = '';
   const run = recRun; recRun = null;
+  if (wake) { wake.release().catch(() => {}); wake = null; }
+  if (sit().dev === 'temp') renderSteps();
   if (run.d.V) run.d.V = velocity(run.d.X);                   // 速さは前後の差で計算し直す
   if (run.d.X) for (const k of ['X', 'F', 'V']) run.d[k] = run.d[k].map(v => +v.toFixed(5));
   if ((run.d.T || run.d.t).length < 5) { toast('データがほとんどありません。'); refreshDev(); draw(); return; }
   finish(run); refreshDev();
 }
-for (const [id, key, lab] of [['btnMarkS', 'ms', '落とし始め'], ['btnMarkE', 'me', '落とし終わり']]) {
-  $(id).onclick = () => {
-    if (!recording || !recRun || recRun.sit !== 'heat') return toast('記録開始を押してから使います。');
-    recRun.d[key] = +((performance.now() - recRun.t0) / 1000).toFixed(1); $(id).classList.add('done');
-    toast(`${lab}：${recRun.d[key]} s`);
-  };
+/* No.5 の手順。今すること 1 つだけに色を付け、そのボタンだけ押せるようにする */
+const heatStep = () => !recording ? 0 : recRun.d.ms == null ? 1 : recRun.d.me == null ? 2 : 3;   // 0 記録の前、1 落とす前の温度、2 落としている、3 落としたあとの温度
+const mmss = s => `${Math.floor(s / 60)} 分 ${String(Math.floor(s % 60)).padStart(2, '0')} 秒`;
+function renderSteps() {
+  const st = heatStep(), d = recording ? recRun.d : null, now = d ? (performance.now() - recT0) / 1000 : 0; let info = '';
+  if (st === 1) {      // 直近 20 秒の変わり方が 0.1 K/分 より小さければ、落ち着いたとみなす
+    const k = d.t.map((_, i) => i).filter(i => d.t[i] > now - 20), f = now >= 25 ? linfit(k.map(i => d.t[i]), k.map(i => d.T[i])) : null;
+    info = f && Math.abs(f.a) * 60 < 0.1 ? '温度が落ち着きました。抜いて大丈夫です。' : '温度が落ち着くのを待っています。';
+  } else if (st === 2) info = `抜いてから ${mmss(now - d.ms)}`;
+  else if (st === 3) info = `差してから ${mmss(now - d.me)}` + (now - d.me >= 300 ? '。停止して大丈夫です。' : '（目安は 5 分）');
+  // 0 と 1 は、手順の 1 番目と 2 番目にあたる。1 は「待つ → 抜く」なので 2 番目に色を付ける
+  $('steps').innerHTML = sit().steps.map(([s], i) => `<li class="${i === st ? 'now' : i < st ? 'past' : ''}">${i === 1 ? s.replace('決めた回数だけ', `${consts().N} 回`) : s}${i === st && info ? `<em>${info}</em>` : ''}</li>`).join('');
+  $('btnMarkS').disabled = st !== 1; $('btnMarkE').disabled = st !== 2; $('btnUndo').disabled = st < 2;
 }
+let recT0 = 0, wake = null;
+const markNow = key => { recRun.d[key] = +((performance.now() - recT0) / 1000).toFixed(1); renderSteps(); draw(); };
+$('btnMarkS').onclick = () => { if (heatStep() === 1) markNow('ms'); };
+$('btnMarkE').onclick = () => { if (heatStep() === 2) markNow('me'); };
+$('btnUndo').onclick = () => { const st = heatStep(); if (st < 2) return; recRun.d[st === 3 ? 'me' : 'ms'] = null; renderSteps(); draw(); };
 
 /* ================= CSV ================= */
 function download(name, text) {
@@ -616,7 +689,7 @@ $('btnCsv').onclick = () => {
 $('btnRaw').onclick = () => {
   const r = curRun; if (!r) return toast('回を選んでください。');
   const d = r.d, lines = d.X ? ['t_s,x_m,v_mps,F_N', ...d.T.map((t, i) => [t, d.X[i], d.V[i], d.F[i]].join(','))]
-    : ['t_s,T_C', ...d.t.map((t, i) => [t, d.T[i]].join(',')), `落とし始め_s,${d.ms ?? ''}`, `落とし終わり_s,${d.me ?? ''}`];
+    : ['t_s,T_C', ...d.t.map((t, i) => [t, d.T[i]].join(',')), `温度計を抜く_s,${d.ms ?? ''}`, `温度計を差す_s,${d.me ?? ''}`];
   download(`予備実験_${SIT[r.sit].tab.split(' ')[0]}_${r.no}回目.csv`, lines.join('\n'));
 };
 
