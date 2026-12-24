@@ -51,7 +51,7 @@
     async connect(no, rate) {
       hz = rate;
       device = await navigator.bluetooth.requestDevice({
-        filters: [{ namePrefix: `Smart Cart ${no}` }],
+        filters: [{ namePrefix: no ? `Smart Cart ${no}` : 'Smart Cart' }],   // 番号が空なら全部（予備実験のページ）
         optionalServices: [0, 1, 2, 3, 4].map(s => U(s, 0)),
       });
       device.addEventListener('gattserverdisconnected', lost);

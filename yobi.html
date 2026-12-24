@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>予備実験（教員用）エネルギー No.1〜5</title>
+<link rel="stylesheet" href="yobi.css">
+</head>
+<body>
+<header class="top">
+  <div class="ttl">予備実験<span class="sub">　物理基礎 エネルギー No.1〜5（教員用）</span></div>
+  <span class="spacer"></span>
+  <div class="dev" id="devCart">
+    <span class="dot off"></span><span class="dname">Smart Cart</span>
+    <input id="cartNo" placeholder="番号 123-456" inputmode="numeric" maxlength="7" aria-label="Smart Cart の番号（空なら一覧に全部出す）">
+    <button id="btnCart">接続</button>
+    <button id="btnZero" disabled title="糸をたるませて押す">力のゼロ合わせ</button>
+  </div>
+  <div class="dev" id="devTemp">
+    <span class="dot off"></span><span class="dname">温度センサー</span>
+    <input id="tempNo" placeholder="番号 123-456" inputmode="numeric" maxlength="7" aria-label="温度センサーの番号（空なら一覧に全部出す）">
+    <button id="btnTemp">接続</button>
+    <span class="tnow" id="tNow"></span>
+  </div>
+</header>
+<div id="nobt" class="warn" hidden>このブラウザは Web Bluetooth に対応していません。iPad・iPhone は Bluefy、パソコン・Chromebook は Chrome か Edge で開いてください（見本データでは試せます）。</div>
+
+<nav class="tabs" id="tabs"></nav>
+
+<main class="grid">
+  <section class="col cond">
+    <h2>条件</h2>
+    <div id="presets" class="presets"></div>
+    <div id="consts"></div>
+    <h2>理論値（<span id="thHead">摩擦なし</span><span id="thNote"></span>）</h2>
+    <table class="th" id="theory"></table>
+    <p class="note" id="sitNote"></p>
+  </section>
+
+  <section class="col meas">
+    <div class="recbar">
+      <button class="rec" id="btnRec">記録開始</button>
+      <button class="mark" id="btnMarkS" hidden>落とし始め</button>
+      <button class="mark" id="btnMarkE" hidden>落とし終わり</button>
+      <button class="ghost" id="btnDemo">見本データで 1 回</button>
+      <span class="spacer"></span>
+      <span class="live" id="live"></span>
+    </div>
+    <div class="charts" id="charts">
+      <canvas id="cv1"></canvas>
+      <canvas id="cv2"></canvas>
+    </div>
+    <h2>この回の結果<span class="sub" id="runTitle"></span></h2>
+    <table class="res" id="result"><tr><td class="empty">記録するとここに出ます。</td></tr></table>
+  </section>
+</main>
+
+<section class="runs">
+  <div class="runbar">
+    <h2>記録した回</h2>
+    <span class="sub" id="runCount"></span>
+    <span class="spacer"></span>
+    <button class="ghost" id="btnCsv">表を CSV で保存</button>
+    <button class="ghost" id="btnRaw">この回のデータを CSV で保存</button>
+  </div>
+  <div class="tablewrap"><table class="runtab" id="runs"></table></div>
+</section>
+
+<div id="toast" role="status"></div>
+
+<script src="cart.js"></script>
+<script src="temp.js"></script>
+<script src="yobi.js"></script>
+</body>
+</html>
