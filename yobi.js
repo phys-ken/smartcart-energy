@@ -46,7 +46,7 @@ const SIT = {
     thNote: c => SIT.pull.theory(c)[1][1] < 1.0 ? '。張力が 1 N より小さいと、力センサーの 0.1 N の目盛りに対して粗い' : '',
     analyze(d, c) {
       const p = pullCommon(d, c); if (p.err) return p;
-      const { i0, iL, W, vmax, Fhold, Fpull, xL } = p;
+      const { i0, iS, iE, iL, W, vmax, Fhold, Fpull, xL } = p;
       const a = c.M * G / (c.m + c.M), T = c.m * a, v = Math.sqrt(2 * a * c.h);
       const K = 0.5 * c.m * vmax * vmax, KM = 0.5 * c.M * vmax * vmax, U = c.M * G * c.h;
       return {
@@ -62,7 +62,7 @@ const SIT = {
           { k: 'E3', label: 'No.3：K ＋ ½Mv²（Mgh と比べる）', unit: 'J', th: U, me: K + KM, d: 3 },
           { k: 'U3', label: 'No.3：(Mgh − K − ½Mv²) ÷ Mgh', unit: '%', me: (U - K - KM) / U * 100, d: 1, raw: true },
         ],
-        marks: [{ i: i0, label: '放す' }, { i: iL, label: '着地' }], fill: [i0, iL],
+        marks: [{ i: i0, label: '放す' }, { i: iL, x: xL, label: '着地' }], fill: [iS, iE],
       };
     },
     cols: ['Fpull', 'W', 'v', 'K', 'KW', 'E3', 'U3'],
@@ -117,11 +117,11 @@ const SIT = {
     thNote: () => '。f は入れた見積もり',
     analyze(d, c) {
       const p = pullCommon(d, c); if (p.err) return p;
-      const { i0, iL, W, Fhold, Fpull, xL } = p, X = d.X, V = d.V, T = d.T, R = RATE;
+      const { i0, iS, iE, iL, W, Fpull, xL } = p, X = d.X, V = d.V, T = d.T, R = RATE;
       let iv = i0; for (let i = i0; i <= Math.min(V.length - 1, iL + Math.round(0.1 * R)); i++) if (V[i] > V[iv]) iv = i;
       const vL = V[iv], K = 0.5 * c.m * vL * vL, f = (W - K) / c.h;
       let xs = X[iL]; for (let i = iL; i < X.length; i++) xs = Math.max(xs, X[i]);
-      const s = xs - X[iL];
+      const s = xs - xL;
       const fi = []; for (let i = iv + Math.round(0.08 * R); i < V.length && V[i] > 0.25 * vL; i++) fi.push(i);
       const fit = linfit(fi.map(i => T[i]), fi.map(i => V[i]));
       const f2 = fit ? -c.m * fit.a : null;
@@ -137,7 +137,7 @@ const SIT = {
           { k: 's', label: 'すべった距離 s（理論値は K ÷ f）', unit: 'm', th: K / f, me: s, d: 3 },
           { k: 's2', label: '同じ（理論値は K ÷ 着地後の f）', unit: 'm', th: f2 ? K / f2 : null, me: s, d: 3 },
         ],
-        marks: [{ i: i0, label: '放す' }, { i: iL, label: '着地' }, { i: firstIdx(X, x => x >= xs - 1e-4, iL), label: '止まる' }], fill: [i0, iL],
+        marks: [{ i: i0, label: '放す' }, { i: iL, x: xL, label: '着地' }, { i: firstIdx(X, x => x >= xs - 1e-4, iL), label: '止まる' }], fill: [iS, iE],
         fit: fit && fi.length ? { fit, t0: T[fi[0]], t1: T[fi[fi.length - 1]] } : null,
       };
     },
@@ -199,15 +199,16 @@ function pullCommon(d, c) {
   if (iL < 0) return { err: '着地が見つかりません（h より手前で止めた？）。' };
   const pull = []; for (let i = i0 + Math.round(0.1 * R); i < iL - Math.round(0.05 * R); i++) pull.push(F[i]);
   let vmax = 0; for (let i = i0; i < V.length; i++) vmax = Math.max(vmax, V[i]);
-  // 着地は iL − 1（まだ引かれている）と iL（もう引かれていない）の間。F が Fp の半分を切る所を直線で見積もり、
-  // そこまでを面積にする（iL まで台形で足すと、50 Hz・1.5 m/s では 1 点分の 3 cm だけ W を多く見積もる）
-  let xL = X[iL], W = trapz(F, X, i0, iL);
-  if (iL - 1 > i0 && F[iL - 1] > F[iL]) {
-    const k = Math.min(1, Math.max(0, (F[iL - 1] - 0.5 * Fp) / (F[iL - 1] - F[iL])));
-    xL = X[iL - 1] + k * (X[iL] - X[iL - 1]);
-    W = trapz(F, X, i0, iL - 1) + F[iL - 1] * (xL - X[iL - 1]);
-  }
-  return { i0, iL, xL, W, vmax, Fhold: hold.length >= 5 ? median(hold) : null, Fpull: pull.length ? mean(pull) : Fp };
+  // 面積は、動き始め iS（止まっていた最後の点）から、F がほぼ 0 になる iE まで、全部を台形で足す（2026-12-24 実機のデータで直した）。
+  // 前は x＝3 mm から足し、着地の前後も F の半分の所で切っていたので、W が 1〜2 % 小さかった。
+  // 着地の瞬間は 2 つの点の間のどこか（50 Hz・1.2 m/s で 2.4 cm おき）。台形なら、平均すると多くも少なくもならない。
+  let iS = i0; while (iS > 0 && V[iS] > 0.02) iS--;
+  let iE = iL; while (iE < Math.min(F.length - 1, iL + 3) && F[iE] > 0.05 * Fp) iE++;
+  const W = trapz(F, X, iS, iE);
+  // 着地の位置：下がっていく所の面積を、高さ Fp の長方形に直したときの右はし
+  let iA = iL; while (iA > i0 && F[iA] < 0.8 * Fp) iA--;
+  const xL = F[iL] < 0.3 * Fp ? X[iA] + trapz(F, X, iA, iE) / Fp : X[iL];
+  return { i0, iS, iE, iL, xL, W, vmax, Fhold: hold.length >= 5 ? median(hold) : null, Fpull: pull.length ? mean(pull) : Fp };
 }
 
 /* ================= 見本データ ================= */
@@ -284,24 +285,59 @@ function buildConsts() {
   const c = consts();
   $('presets').innerHTML = sit().presets.map(([n], i) => `<button data-i="${i}">${n}</button>`).join('');
   $('presets').querySelectorAll('button').forEach(b => b.onclick = () => { S.consts[S.sit] = Object.assign(consts(), sit().presets[+b.dataset.i][1]); save(); buildConsts(); renderTheory(); });
-  $('consts').innerHTML = sit().consts.map(([k, n, , u, h]) => `<label class="fld"><span class="lab">${n}${h ? `<small>${h}</small>` : ''}</span><input data-k="${k}" inputmode="decimal" value="${c[k]}"><span class="u">${u}</span></label>`).join('');
+  $('consts').innerHTML = sit().consts.map(([k, n, , u, h]) => `<label class="fld"><span class="lab">${n}${h ? `<small>${h}</small>` : ''}</span><input data-k="${k}" inputmode="decimal" value="${c[k]}"><span class="u">${u}</span><span class="fw" data-w="${k}" role="alert"></span></label>`).join('');
   $('consts').querySelectorAll('input').forEach(inp => inp.oninput = () => {
     const v = parseFloat(inp.value.replace(/[０-９．]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)));
-    if (!isFinite(v) || v <= 0) return;
-    (S.consts[S.sit] = S.consts[S.sit] || {})[inp.dataset.k] = v; save(); renderTheory();
+    if (!isFinite(v) || v <= 0) { showWarn(inp.dataset.k, `数値を入れてください（今は ${consts()[inp.dataset.k]} のまま計算しています）`); return; }
+    (S.consts[S.sit] = S.consts[S.sit] || {})[inp.dataset.k] = v; save(); renderTheory(); renderWarns();
   });
   $('sitNote').textContent = sit().note;
+  renderWarns();
+}
+/* 条件の値の警告：ふつうの実験の範囲を外れていたら知らせる（650 kg のような単位の間違い）。止めはしない */
+const RANGE = {
+  pull: { m: [0.2, 3], M: [0.01, 1], h: [0.05, 2] },
+  slope: { H: [0.01, 0.8], Lr: [0.3, 3], L: [0.05, 3], m: [0.2, 3] },
+  fric: { m: [0.2, 3], M: [0.01, 1], h: [0.05, 2], f: [0.02, 10] },
+  heat: { h: [0.1, 3], N: [1, 1000], c: [0.05, 5], mg: [10, 2000] },
+};
+function warnOf(k, c) {
+  const [lo, hi] = RANGE[S.sit][k], v = c[k], u = sit().consts.find(x => x[0] === k)[3];
+  if (S.sit === 'slope' && k === 'L' && v > c.Lr) return 'レールの長さより長くなっています';
+  if (v >= lo && v <= hi) return '';
+  const alt = u === 'kg' ? [1000, 'g'] : u === 'm' ? [100, 'cm'] : null;
+  if (alt && v > hi && v / alt[0] >= lo && v / alt[0] <= hi) return `${v} ${u} になっています。${v} ${alt[1]} なら ${+(v / alt[0]).toPrecision(6)} と入れてください`;
+  return `${v} ${u} は${v > hi ? '大き' : '小さ'}すぎませんか`;
+}
+function showWarn(k, msg) {
+  $('consts').querySelector(`[data-w="${k}"]`).textContent = msg;
+  $('consts').querySelector(`input[data-k="${k}"]`).classList.toggle('bad', !!msg);
+}
+function renderWarns() { const c = consts(); for (const [k] of sit().consts) showWarn(k, warnOf(k, c)); }
+/* 記録した回の条件を、左の条件に直して計算し直す（測ったデータはそのまま） */
+function renderRecalc() {
+  const r = curRun, box = $('recalc'); box.innerHTML = '';
+  if (!r || r.sit !== S.sit) return;
+  const c = consts(), diff = sit().consts.filter(([k]) => c[k] !== r.c[k]);
+  if (!diff.length) return;
+  box.innerHTML = `<button class="ghost" id="btnRecalc">左の条件で計算し直す（${diff.map(([k]) => `${k} ${r.c[k]} → ${c[k]}`).join('、')}）</button><button class="ghost" id="btnLoadC">この回の条件を左に入れる</button>`;
+  $('btnRecalc').onclick = () => {
+    if (recording) return toast('記録を止めてから使います。');
+    r.c = consts(); r.res = SIT[r.sit].analyze(r.d, r.c); save(); renderResult(); renderRuns(); draw(); toast(`${r.no} 回目を計算し直しました。`);
+  };
+  $('btnLoadC').onclick = () => { if (recording) return toast('記録を止めてから使います。'); S.consts[S.sit] = { ...r.c }; save(); buildConsts(); renderTheory(); };
 }
 function renderTheory() {
   const c = consts();
   $('theory').innerHTML = sit().theory(c).map(([n, v, u, d, w]) => `<tr class="${w ? 'warn' : ''}"><td>${n}</td><td>${fmt(v, d)}</td><td>${u}</td></tr>`).join('');
   $('thNote').textContent = sit().thNote ? sit().thNote(c) : '';
   $('thHead').textContent = sit().dev === 'temp' ? '熱が逃げない' : '摩擦なし';
+  renderRecalc();
 }
 const devCls = p => p == null ? '' : Math.abs(p) <= 3 ? 'dev-good' : Math.abs(p) <= 10 ? 'dev-mid' : 'dev-bad';
 const pctOf = r => r.th != null && r.me != null && r.th ? (r.me - r.th) / Math.abs(r.th) * 100 : null;
 function renderResult() {
-  const r = curRun;
+  const r = curRun; renderRecalc();
   if (!r || r.sit !== S.sit) { $('result').innerHTML = '<tr><td class="empty">記録するとここに出ます。</td></tr>'; $('runTitle').textContent = ''; return; }
   $('runTitle').textContent = `　${r.no} 回目${r.demo ? '（見本データ）' : ''}　${constStr(r)}`;
   const a = r.res;
@@ -410,7 +446,7 @@ function draw() {
   const d = r ? r.d : { T: [], X: [], F: [], V: [] };
   const mk = (a && !a.err && a.marks) || [];
   if (s.graphs[0] === 'fx') {
-    plot($('cv1'), d.X, d.F, { xl: 'x〔m〕', yl: 'F〔N〕', color: '#c2410c', fill: a && !a.err ? a.fill : null, marks: mk.map(m => ({ x: d.X[m.i], label: m.label })), empty });
+    plot($('cv1'), d.X, d.F, { xl: 'x〔m〕', yl: 'F〔N〕', color: '#c2410c', fill: a && !a.err ? a.fill : null, marks: mk.map(m => ({ x: m.x ?? d.X[m.i], label: m.label })), empty });
     plot($('cv2'), d.T, d.V, { xl: 't〔s〕', yl: 'v〔m/s〕', color: '#1e5bc6', marks: mk.map(m => ({ x: d.T[m.i], label: m.label })), empty, extra: fitLine(a) });
   } else {
     plot($('cv1'), d.T, d.V, { xl: 't〔s〕', yl: 'v〔m/s〕', color: '#1e5bc6', marks: mk.map(m => ({ x: d.T[m.i], label: m.label })), empty, extra: fitLine(a) });

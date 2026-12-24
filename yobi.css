@@ -35,6 +35,9 @@ h2{font-size:15px;margin:16px 0 8px}
 .fld input{font-size:18px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:42px;width:100%;text-align:right}
 .fld .u{color:var(--sub);font-size:13px}
 .fld .lab small{display:block;color:var(--sub);font-size:12px}
+.fld input.bad{border:2px solid var(--bad);background:var(--badbg)}
+.fld .fw{grid-column:1/-1;color:var(--bad);font-size:13px;font-weight:700} .fld .fw:empty{display:none}
+.recalc{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px} .recalc:empty{display:none}
 .note{font-size:12.5px;color:var(--sub);line-height:1.6}
 
 table{border-collapse:collapse;width:100%}
