@@ -7,17 +7,17 @@
 <link rel="stylesheet" href="yobi.css">
 </head>
 <body>
-<header class="top">
+<header class="top" id="top">
   <div class="ttl">予備実験<span class="sub">　物理基礎 エネルギー No.1〜5（教員用）</span></div>
   <span class="spacer"></span>
   <div class="dev" id="devCart">
-    <span class="dot off"></span><span class="dname">Smart Cart</span>
+    <span class="dot off"></span><span class="dname">Smart Cart</span><b class="devno"></b>
     <input id="cartNo" placeholder="番号 123-456" inputmode="numeric" maxlength="7" aria-label="Smart Cart の番号（空なら一覧に全部出す）">
     <button id="btnCart">接続</button>
     <button id="btnZero" disabled title="糸をたるませて押す">力のゼロ合わせ</button>
   </div>
   <div class="dev" id="devTemp">
-    <span class="dot off"></span><span class="dname">温度センサー</span>
+    <span class="dot off"></span><span class="dname">温度センサー</span><b class="devno"></b>
     <input id="tempNo" placeholder="番号 123-456" inputmode="numeric" maxlength="7" aria-label="温度センサーの番号（空なら一覧に全部出す）">
     <button id="btnTemp">接続</button>
     <span class="tnow" id="tNow"></span>

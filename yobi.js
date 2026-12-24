@@ -542,7 +542,11 @@ function refreshDev() {
   $('btnTemp').textContent = TEMP.connected ? '切断' : '接続';
   $('btnZero').disabled = !CART.connected || !!recording;
   $('btnZero').textContent = fOff ? '力のゼロ合わせ ✓' : '力のゼロ合わせ';
-  $('cartNo').disabled = CART.connected; $('tempNo').disabled = TEMP.connected;
+  // 接続中は、つながっている機器の番号（機器の名前から読んだもの）を出し続ける。入力欄は接続していないときだけ
+  for (const [box, no, on, name] of [[c, 'cartNo', CART.connected, cartName], [t, 'tempNo', TEMP.connected, TEMP.name]]) {
+    $(no).hidden = on; box.classList.toggle('on', on);
+    box.querySelector('.devno').textContent = on ? (name.match(/\d{3}-\d{3}/) || [name])[0] : '';
+  }
   const need = sit().dev, ok = need === 'cart' ? CART.connected : TEMP.connected;
   $('btnRec').disabled = !ok && !recording;
   $('btnDemo').disabled = !!recording;
@@ -550,7 +554,7 @@ function refreshDev() {
 }
 const normNo = v => { const d = v.replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/\D/g, '').slice(0, 6); return d.length > 3 ? d.slice(0, 3) + '-' + d.slice(3) : d; };
 for (const [id, key] of [['cartNo', 'cartNo'], ['tempNo', 'tempNo']]) { $(id).value = S[key]; $(id).oninput = () => { $(id).value = normNo($(id).value); S[key] = $(id).value; save(); }; }
-let fOff = 0;
+let fOff = 0, cartName = '';
 $('btnCart').onclick = async () => {
   if (CART.connected) { if (recording) stopRec(); await CART.disconnect(); fOff = 0; refreshDev(); draw(); return; }
   if (!CART.supported) return toast('このブラウザは Web Bluetooth に対応していません。');
@@ -558,6 +562,7 @@ $('btnCart').onclick = async () => {
   try {
     CART.onLost = () => { if (recording && sit().dev === 'cart') stopRec(); fOff = 0; refreshDev(); draw(); toast('カートとの接続が切れました。'); };
     const name = await CART.connect(/^\d{3}-\d{3}$/.test(S.cartNo) ? S.cartNo : '', RATE);
+    cartName = name;
     toast(`${name} に接続しました。糸をたるませて「力のゼロ合わせ」を押してください。`);
   } catch (e) { CART.disconnect(); if (e.name !== 'NotFoundError') toast('接続できませんでした。カートの電源を入れ直してください。'); }
   refreshDev(); draw();
