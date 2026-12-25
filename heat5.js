@@ -25,14 +25,17 @@
   /* ---------- 接続 ---------- */
   const okNo = () => /^\d{3}-\d{3}$/.test(S.temp || '');
   S.temp = S.temp || '';
-  bindInput($('inTemp'), 'temp', v => { const d = toHalf(v).replace(/\D/g, '').slice(0, 6); return d.length > 3 ? d.slice(0, 3) + '-' + d.slice(3) : d; });
-  $('inTemp').addEventListener('input', () => refresh());
+  // 番号の欄は 2 つ：測定画面（inTemp）と、No.5 のリンク（?no=5）の始めの画面（inTemp0）。同じ値にそろえる
+  for (const [id, other] of [['inTemp', 'inTemp0'], ['inTemp0', 'inTemp']]) {
+    bindInput($(id), 'temp', v => { const d = toHalf(v).replace(/\D/g, '').slice(0, 6); return d.length > 3 ? d.slice(0, 3) + '-' + d.slice(3) : d; });
+    $(id).addEventListener('input', () => { $(other).value = S.temp; refresh(); });
+  }
   async function connect() {
     if (on) return disconnect5('温度センサーを切断しました。');
     if (!okNo()) return toast('温度センサーの番号が入力されていません。');
     if (DEMO) { on = true; name = `Temperature ${S.temp}`; sim.pr = 22.6; sim.ball = 21.8; sim.last = performance.now(); simTimer = setInterval(() => onT(simStep()), 100); return refresh(); }
     if (!TEMP.supported) return popup('このブラウザでは接続できません', 'iPad・iPhone は Bluefy で、パソコン・Chromebook は Chrome か Edge で開いてください。', () => {}, { ok: '閉じる', alt: ['見本データで試す', () => { DEMO = true; setDemoBanner(); connect(); }] });
-    $('btnTemp').disabled = true; $('btnTemp').textContent = '接続中…';
+    for (const id of ['btnTemp', 'btnTemp0']) { $(id).disabled = true; $(id).textContent = '接続中…'; }
     try {
       TEMP.onLost = () => { if (recording === 'heat') stop(true); on = false; refresh(); toast('温度センサーとの接続が切れました。もう一度「接続」を押してください。'); };
       TEMP.onSample = T => onT(T);
@@ -45,6 +48,8 @@
   }
   function disconnect5(msg) { on = false; Tnow = null; clearInterval(simTimer); if (!DEMO) TEMP.disconnect(); refresh(); if (msg) toast(msg); }
   $('btnTemp').onclick = connect;
+  $('btnTemp0').onclick = () => { if (!directMissing()) connect(); };
+  $('btnTemp0').disabled = !okNo();
 
   /* ---------- 測定 ---------- */
   const step = () => !run ? 0 : run.ms == null ? 1 : run.me == null ? 2 : 3;
@@ -99,6 +104,8 @@
     if (!DEMO && performance.now() - TEMP.lastAt > 5000) $('h5info').textContent = '温度センサーからデータが届いていません。';
   }
   function refresh() {
+    $('btnTemp0').disabled = !okNo(); $('btnTemp0').textContent = '接続';
+    if (on && direct === N5) directDone();   // No.5 のリンクから始めたとき：つながったら測定画面へ
     const here = printNo === N5 && document.body.dataset.v === 'meas'; if (!here) return;
     const st = step(), r = cur5(), a = res(r);
     $('pillText').textContent = on ? `センサー ${(name.match(/\d{3}-\d{3}/) || [S.temp])[0]}` : '未接続';

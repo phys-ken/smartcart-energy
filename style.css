@@ -39,6 +39,14 @@ button:focus-visible,input:focus-visible{outline:3px solid #f2b705;outline-offse
 .hint{font-size:12.5px;color:var(--sub);line-height:1.6;margin:6px 0 0}
 .big-btn{display:block;width:100%;font-size:18px;font-weight:700;padding:14px;border-radius:10px;border:0;background:var(--ink);color:#fff;min-height:52px;margin-top:8px}
 .big-btn:disabled{background:#c9ced5}
+/* 授業回ごとのリンク（?no=1〜5）の始めの画面：一覧を隠して、入力と接続だけを並べる */
+#btnList,#tempPanel{display:none}
+body[data-direct] #btnList{display:flex} body[data-direct] .tocbox{display:none}
+body[data-direct] .home{grid-template-columns:minmax(0,760px);justify-content:center}
+body[data-direct] .side{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;align-items:start}
+body[data-direct="5"] #tempPanel{display:block} body[data-direct="5"] #cartPanel{display:none}
+body[data-direct] .side .panel{margin-bottom:0}
+@media (max-width:600px){ body[data-direct] #vHome .bar{gap:10px;padding:0 12px} body[data-direct] #pillHome{display:none} body[data-direct] #hTitle{font-size:17px} body[data-direct] #btnHelp{white-space:nowrap;flex:none;padding:0 10px} body[data-direct] .home{padding:16px} }
 
 /* 測定 */
 .meas{display:grid;grid-template-columns:1fr 360px;gap:14px;padding:12px 16px 0;height:calc(100vh - 64px - 92px - 24px);min-height:560px}

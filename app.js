@@ -95,8 +95,27 @@ function openPrint(no) {
 }
 $('btnBack').onclick = () => { if (recording) return; document.body.dataset.v = 'home'; };
 
+/* ---------------- 授業回ごとのリンク（index.html?no=1 〜 ?no=5） ----------------
+ * ホームの一覧を隠して、クラス・出席番号・班と機器の番号だけの画面から始める。つながったら、その回の測定画面へ進む。
+ * 半オンライン実験（lab.html）には無い（cart.js を読まないので CART が無い）。 */
+let direct = 0;
+function setDirect(no) {
+  direct = no;
+  if (no) document.body.dataset.direct = no; else delete document.body.dataset.direct;
+  $('hSeries').textContent = '物理基礎　エネルギー' + (no ? `　No.${no}` : '');
+  $('hTitle').textContent = no ? PRINTS[no - 1].title : '実験の測定';
+}
+// クラスと出席番号が空なら、知らせて最初の空欄へ移る（班は任意）
+function directMissing() {
+  if (!direct) return false;
+  const miss = WHO.filter(([, , key]) => key !== 'grp' && !S[key]);
+  if (miss.length) { toast(`${miss.map(w => w[3]).join('・')}が入力されていません。`); $(miss[0][0]).focus(); }
+  return miss.length > 0;
+}
+function directDone() { if (direct) { const no = direct; setDirect(0); openPrint(no); } }
+
 /* ---------------- 接続 ---------------- */
-$('btnConnect').onclick = () => connected ? disconnect('切断しました') : startConnect();
+$('btnConnect').onclick = () => { if (connected) disconnect('切断しました'); else if (!directMissing()) startConnect(); };
 $('pillMeas').onclick = () => { if (printNo === 5) { if (window.H5 && !H5.on && !recording) H5.connect(); return; } if (!connected && !recording) { if (cartOk()) startConnect(); else toast('カート番号が入力されていません。'); } };
 function startConnect() {
   if (REAL() && !CART.supported) {
@@ -137,7 +156,7 @@ function watchMove() {
       clearInterval(t);
       $('stepMove').className = 'step'; $('stepMove').querySelector('b').textContent = '✓';
       $('liveText').textContent = 'カートの動きを確認しました。';
-      setTimeout(() => { $('meterBar').style.left = '39%'; $('ovCheck').classList.remove('show'); }, 900);
+      setTimeout(() => { $('meterBar').style.left = '39%'; $('ovCheck').classList.remove('show'); if (connected) directDone(); }, 900);
     }
   }, 50);
 }
@@ -147,8 +166,9 @@ function setDemoBanner() {
   $('btnShake').hidden = real;
 }
 $('chCancel').onclick = () => { $('ovChooser').classList.remove('show'); $('connWarn').hidden = false; }; // 見つからずに閉じたとき
-$('btnHelp').onclick = () => popup('使い方',
-  '1. クラス・出席番号・カート番号を入れて「接続」\n2. プリントを選ぶ\n3. キャリブレーション\n4. 測定開始 → カートを放す → 停止\n5. 「終わり」のバーを動かす\n6. 画像を保存\n\nNo.5 は、プリントを選んでから温度センサーの番号を入れて「接続」し、画面の手順のとおりに測ります。', () => { S.seen = {}; save(); });
+$('btnHelp').onclick = () => popup('使い方', direct === 5 ? '1. クラス・出席番号・温度センサーの番号を入れて「接続」\n2. 測定開始 → 画面の手順のとおりに測る\n3. 画像を保存'
+  : direct ? '1. クラス・出席番号・カート番号を入れて「接続」\n2. カートを少し動かして、接続を確認する\n3. 測定開始 → カートを放す → 停止\n4. 「終わり」のバーを動かす\n5. 画像を保存'
+  : '1. クラス・出席番号・カート番号を入れて「接続」\n2. プリントを選ぶ\n3. キャリブレーション\n4. 測定開始 → カートを放す → 停止\n5. 「終わり」のバーを動かす\n6. 画像を保存\n\nNo.5 は、プリントを選んでから温度センサーの番号を入れて「接続」し、画面の手順のとおりに測ります。', () => { S.seen = {}; save(); });
 $('chItem').onclick = () => {
   $('ovChooser').classList.remove('show');
   connected = true; refreshConnect();
@@ -164,7 +184,7 @@ $('btnShake').onclick = () => { // カートを手で動かしたつもり
       clearInterval(t); $('meterBar').style.left = '39%';
       $('stepMove').className = 'step'; $('stepMove').querySelector('b').textContent = '✓';
       $('liveText').textContent = 'カートの動きを確認しました。';
-      setTimeout(() => $('ovCheck').classList.remove('show'), 900);
+      setTimeout(() => { $('ovCheck').classList.remove('show'); if (connected) directDone(); }, 900);
     }
   }, 40);
 };
@@ -1012,6 +1032,11 @@ function toast(msg, act, fn) {
 
 /* ---------------- はじめ ---------------- */
 buildToc(); document.body.dataset.v = 'home'; refreshConnect(); setDemoBanner();
+if (window.CART) {
+  const no = +new URLSearchParams(location.search).get('no');
+  if (PRINTS.some(p => p.no === no && p.ready)) setDirect(no);
+  $('btnList').onclick = () => setDirect(0);
+}
 $('btnReset').onclick = () => { S.trials = {}; S.seen = {}; save(); cur = -1; renderTrials(); updateTool(); redraw(); toast('初めの状態に戻しました'); };
 /* ---------------- 設定（右上の歯車） ---------------- */
 $('btnSet').onclick = () => { $('optMoveStart').checked = S.opt.moveStart; $('ovSet').classList.add('show'); };

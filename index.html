@@ -12,13 +12,14 @@
 <!-- ============ ホーム ============ -->
 <section id="vHome" class="view">
   <div class="bar">
-    <div><div class="series">物理基礎　エネルギー</div><div class="ttl">実験の測定</div></div>
+    <button class="back" id="btnList"><span class="chev" aria-hidden="true">‹</span>一覧</button>
+    <div><div class="series" id="hSeries">物理基礎　エネルギー</div><div class="ttl" id="hTitle">実験の測定</div></div>
     <div class="spacer"></div>
     <div class="pill" id="pillHome"><span class="dot off"></span>未接続</div>
     <button class="btn help" id="btnHelp"><span class="qmark">?</span>使い方</button>
   </div>
   <main class="home">
-    <div>
+    <div class="tocbox">
       <div><span class="tab">プリントを選ぶ</span></div>
       <div class="toc" id="toc"></div>
     </div>
@@ -29,7 +30,14 @@
         <label class="field"><span class="lab">班</span><input id="inGroup" maxlength="3" autocomplete="off" placeholder="任意"></label>
         <p class="hint">入力した内容は、この iPad の中にだけ保存されます。</p>
       </div>
-      <div class="panel">
+      <!-- No.5 のリンク（?no=5）から始めたときだけ出す。カート番号の代わり -->
+      <div class="panel" id="tempPanel">
+        <h4>温度センサーの番号</h4>
+        <label class="field"><input id="inTemp0" class="cartno" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="000-000" aria-label="温度センサーの番号"></label>
+        <p class="hint">センサーのラベルに書かれた 6 桁の番号を入力してください。</p>
+        <button id="btnTemp0" class="big-btn" disabled>接続</button>
+      </div>
+      <div class="panel" id="cartPanel">
         <h4>カート番号</h4>
         <label class="field"><input id="inCart" class="cartno" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="000-000"></label>
         <p class="hint">カートの側面のラベルに書かれた 6 桁の番号を入力してください。</p>

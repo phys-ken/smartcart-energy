@@ -57,7 +57,7 @@ const FIGS = (() => {
       + dot(ax, ay) + dot(bx, by)
       + txt(ax - 6, 34, '放す所') + txt(430, 112, '止まる直前', 'middle') + `<path d="M62,${ay - 16}L${ax - 7},${ay - 2}" stroke="#d00000" stroke-width="1"/>` + txt(58, ay - 14, 'シール', 'end', '#d00000'));
   }
-  // No.5：差して測る → 抜いて落とす → すぐ差して測る（2026-12-25 先生の手順）
+  // No.5：差して測る → 抜いて落とす → すぐ差して測る（2026-12-24 先生の手順）
   function heat(V) {
     const grains = (x, y) => [[-13, 6], [-4, 12], [6, 11], [14, 5], [0, 3], [-9, -3], [9, -4]].map(([a, b]) => `<circle cx="${x + a}" cy="${y + b}" r="4.2"/>`).join('');
     const ball = (x, y, gh) => `<circle cx="${x}" cy="${y}" r="24" fill="#fff" stroke="${INK}" stroke-width="2" ${gh ? 'stroke-dasharray="5 4"' : ''}/><g class="part" data-f="c">${grains(x, y)}</g>`;
