@@ -502,7 +502,8 @@ function deleteTrial(i) {
 
 /* ---------------- グラフ ---------------- */
 // No.1 の目盛り：支えている間の Mg（約 1.96 N）が入るよう F は 0〜2.4 N（はみ出したら 2 倍）
-const BASE = { fx: { x0: -0.03, x1: 1.2, dx: 0.1, y0: 0, y1: 2.4, dy: 0.4, xl: 'x〔m〕', yl: 'F〔N〕' }, vt: { x0: 0, x1: 3.0, dx: 0.5, y0: 0, y1: 2.0, dy: 0.4, xl: 't〔s〕', yl: 'v〔m/s〕' } };
+// yneg：これより下の値があれば、軸を負の側へ広げる（力は −0.05 N から。手で引く実験で、押し返した力に気づけるように）
+const BASE = { fx: { x0: -0.03, x1: 1.2, dx: 0.1, y0: 0, y1: 2.4, dy: 0.4, yneg: -0.05, xl: 'x〔m〕', yl: 'F〔N〕' }, vt: { x0: 0, x1: 3.0, dx: 0.5, y0: 0, y1: 2.0, dy: 0.4, xl: 't〔s〕', yl: 'v〔m/s〕' } };
 function axes(base, xs, ys) { // はみ出したら上限を 2 倍（刻みは同じ）
   const a = { ...base };
   let mx = 0, my = 0, nx = 0, ny = 0; // 点が多いので Math.max(...xs) は使わない（引数の数の上限）
@@ -512,7 +513,7 @@ function axes(base, xs, ys) { // はみ出したら上限を 2 倍（刻みは�
   if (a.x1 / a.dx > 12) a.dx *= 2; if (a.y1 / a.dy > 10) a.dy *= 2;
   // 負の値（カートの向きが逆、キャリブレーションのずれ、ぶつかったとき等）が目に見えて出るときは、軸を負の側へ広げる
   if (nx < -0.1 * a.x1) a.x0 = -Math.ceil(-nx / a.dx - 1e-9) * a.dx;
-  if (ny < -0.1 * a.y1) a.y0 = -Math.ceil(-ny / a.dy - 1e-9) * a.dy;
+  if (ny < (a.yneg || -0.1 * a.y1)) a.y0 = -Math.ceil(-ny / a.dy - 1e-9) * a.dy;
   return a;
 }
 function drawChart(ctx, box, xs, ys, o) {
@@ -608,9 +609,22 @@ function drawChart(ctx, box, xs, ys, o) {
     const i = o.mark, px = X(xs[i]), py = Y(ys[i]);
     g.strokeStyle = o.ink; g.lineWidth = 2 * s; g.beginPath(); g.arc(px, py, 7 * s, 0, 7); g.stroke();
     g.fillStyle = o.ink; g.font = `700 ${fs * 1.1}px "BIZ UDPGothic","Hiragino Sans",sans-serif`;
-    const lw = g.measureText(o.markLabel).width, left = px + 11 * s + lw <= R;
-    g.textAlign = left ? 'left' : 'right';
-    g.fillText(o.markLabel, left ? px + 11 * s : Math.min(px - 11 * s, R), py - 14 * s);
+    // 文字は、グラフの線・範囲の終わりの線・枠と重ならない所に置く（右上 → 左上 → 真上 → 右下 の順に試し、だめなら少しずつ上へ）
+    const lw = g.measureText(o.markLabel).width, th = fs * 1.1, xe = o.sel ? X(xs[o.sel[1]]) : null;
+    const spots = []; for (const up of [0, 18, 36, 54]) for (const x of [px + 11 * s, px - 11 * s - lw, px - lw / 2]) spots.push([x, py - (14 + up) * s]);
+    spots.push([px + 11 * s, py + 26 * s], [px - 11 * s - lw, py + 26 * s]);
+    const cost = ([x, y]) => {
+      const x0 = x - 3 * s, x1 = x + lw + 3 * s, y0 = y - th - 2 * s, y1 = y + 5 * s; let c = 0;
+      if (x0 < L || x1 > R || y0 < T || y1 > B) c += 1000;
+      for (let k = 1; k < xs.length; k++) for (const f of [0.5, 1]) {
+        const qx = X(xs[k - 1] + (xs[k] - xs[k - 1]) * f), qy = Y(ys[k - 1] + (ys[k] - ys[k - 1]) * f);
+        if (qx > x0 && qx < x1 && qy > y0 && qy < y1) c += 10;
+      }
+      if (xe != null && xe > x0 && xe < x1) c += 5;
+      return c;
+    };
+    let best = spots[0], bc = cost(best); for (const q of spots) { if (!bc) break; const c = cost(q); if (c < bc) { best = q; bc = c; } }
+    g.textAlign = 'left'; g.fillText(o.markLabel, best[0], best[1]);
   }
   g.restore();
   return { X, Y, L, R, T, B, ix: px => o.x0 + (px - L) / (R - L) * (o.x1 - o.x0), iy: py => o.y0 + (B - py) / (B - T) * (o.y1 - o.y0) };
@@ -1000,7 +1014,19 @@ async function makeImage() {
   return { url: cv.toDataURL('image/png'), payload, feat, version: q.version };
 }
 let lastImg = null;
-$('btnSave').onclick = async () => {
+// v–t に触れて最大以外の点を選んだままのとき：保存する前に聞く（No.1・3 は選んでいる回、No.2・4 は画像に全部の回が入るので全部の回）
+function pickedRuns() {
+  if (printNo === 5) return [];
+  const list = S.trials[printNo] || [], maxV = t => { const u = { ...t, pick: null }; if (vOnly()) return t.V[vmaxOf(u)]; const c = vChoice(u); return c ? t.V[c.i] : null; };
+  return list.map((t, i) => ({ t, i, no: noOf(t, i), max: maxV(t) }))
+    .filter(r => (r.i === cur || printNo === 2 || printNo === 4) && r.t.pick != null && r.max != null && r.t.V[r.t.pick].toFixed(2) !== r.max.toFixed(2));
+}
+$('btnSave').onclick = () => {
+  const rs = pickedRuns(); if (!rs.length) return showImage();
+  popup('速さの確認', '最大ではない速さが選ばれています。\n' + rs.map(r => `${r.no} 回目：${r.t.V[r.t.pick].toFixed(2)} m/s（最大 ${r.max.toFixed(2)} m/s）`).join('\n'),
+    () => { rs.forEach(r => { r.t.pick = null; }); save(); redraw(); showImage(); }, { ok: '最大に戻して保存する', alt: ['このまま保存する', showImage] });
+};
+const showImage = async () => {
   lastImg = await makeImage();
   $('imgOut').src = lastImg.url; $('qrText').hidden = true; $('ovImage').classList.add('show');
 };
