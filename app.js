@@ -955,21 +955,19 @@ function features(tr, idx) { // QR に入れる特徴量（LLM で一括採点�
     xr: [+tr.X[i0].toFixed(3), +tr.X[i1].toFixed(3)], tr0: +tr.T[i0].toFixed(2), tr1: +tr.T[i1].toFixed(2),
     W: +W.toFixed(4), v: +tr.V[vc.i].toFixed(3), vt0: +tr.T[vc.i].toFixed(2), vk: vc.how === 'max' ? 'm' : 'p', vmax: +Math.max(...tr.V).toFixed(3),
     Fp: +Math.max(...tr.F).toFixed(3), xmax: +Math.max(...tr.X).toFixed(3), N: tr.T.length, fx, vt, h: sha256hex(raw).slice(0, 16), ml: tr.load == null ? '' : tr.load, a: +vtArea(tr).toFixed(3), gp: tr.gap || 0, cm: tr.cm || '',
-    hh: tr.hh == null ? '' : tr.hh, dx: f3(pulledX(tr)), all: allRuns(),
+    hh: tr.hh == null ? '' : tr.hh, dx: f3(pulledX(tr)),
   };
 }
-// 1 回分の要点（No.4 の QR と、教師モードの「全部の回」で使う）：
+// 1 回分の要点（No.4 の QR で使う）：
 // 「番号,終わりの x（床に着いた位置）,その時刻,面積（F–x）,読んだ v,その時刻,読み方（m／p）,L,v–t の面積＝移動距離,載せたおもり g,抜けた時間 s,通信の調子,高さ h（入力）,引かれた距離（アプリの見積もり）」
 function runLine(t, no) {
   const ok = !vOnly() && spanOk(t), vc = vOnly() ? { i: vmaxOf(t), how: t.pick != null ? 'pick' : 'max' } : vChoice(t);
   return [no, ok ? t.X[t.sel[1]].toFixed(3) : '', ok ? t.T[t.sel[1]].toFixed(2) : '', ok ? areaOf(t).toFixed(4) : '',
     vc ? t.V[vc.i].toFixed(3) : '', vc ? t.T[vc.i].toFixed(2) : '', vc ? (vc.how === 'max' ? 'm' : 'p') : '', t.s == null ? '' : t.s, vtArea(t).toFixed(3), t.load == null ? '' : t.load, t.gap || 0, t.cm || '', t.hh == null ? '' : t.hh, f3(pulledX(t))].join(',');
 }
-// 教師モードだけ：この画面の回（新しいほうから 10 回。これより多いと QR が細かくなり読めない）を QR に入れる。生徒の画像は選んだ回だけ
-const allRuns = () => TEACH ? (S.trials[printNo] || []).map((t, i) => [t, noOf(t, i)]).filter(([t]) => t.T.length).slice(-10).map(([t, no]) => runLine(t, no)).join(';') : '';
 // QR の中身：決まった順に「|」で並べ → deflate → base64url。先頭の SK2. が形式の目印。
 // 採点スクリプトは同じ順の名前（QR_FIELDS）を付け直して LLM に渡す。人がスマホで読んでも記号の列にしか見えない。
-const QR_FIELDS = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'xr', 'tr0', 'tr1', 'W', 'v', 'vk', 'vt0', 'vmax', 'Fp', 'xmax', 'N', 'fx', 'vt', 'h', 'ml', 'a', 'gp', 'cm', 'hh', 'dx', 'all'];   // ml：載せたおもり（g）　a：v–t の面積＝移動距離（m）　gp：抜けた時間（s）　cm：通信の調子　hh：おもりの高さ（入力、m）　dx：引かれた距離（アプリの見積もり、m）　all：全部の回（教師モードだけ）
+const QR_FIELDS = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'xr', 'tr0', 'tr1', 'W', 'v', 'vk', 'vt0', 'vmax', 'Fp', 'xmax', 'N', 'fx', 'vt', 'h', 'ml', 'a', 'gp', 'cm', 'hh', 'dx'];   // ml：載せたおもり（g）　a：v–t の面積＝移動距離（m）　gp：抜けた時間（s）　cm：通信の調子　hh：おもりの高さ（入力、m）　dx：引かれた距離（アプリの見積もり、m）
 const short = v => Array.isArray(v) ? v.map(short).join(',') : typeof v === 'number' ? String(v).replace(/^0\./, '.').replace(/^-0\./, '-.') : String(v).replace(/[|]/g, '');
 async function qrPayload(obj, fields = QR_FIELDS) {
   const text = new TextEncoder().encode(fields.map(k => short(obj[k])).join('|')), z = await deflate(text);
@@ -1037,14 +1035,14 @@ function metaCond(meta, tr) {
   if (tr.hh != null) { meta.splice(meta.findIndex(m => m[0] === 'サンプリング'), 1); meta.push(['高さ h', `${tr.hh} m`]); }
 }
 // No.3 の QR と画像：1 回分の v–t と、読んだ v
-const QR_FIELDS_3 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'v', 'tv', 'vk', 'vt', 'N', 'h', 'ml', 'a', 'gp', 'cm', 'hh', 'dx', 'all'];
+const QR_FIELDS_3 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'v', 'tv', 'vk', 'vt', 'N', 'h', 'ml', 'a', 'gp', 'cm', 'hh', 'dx'];
 function features3(tr, idx) {
   const im = vmaxOf(tr), d = new Date(tr.at), p2 = n => String(n).padStart(2, '0');
   const vt = []; const tEnd = tr.T[tr.T.length - 1]; for (let k = 0; k <= 15; k++) { const tv = tEnd * k / 15; let j = 0; while (j < tr.T.length - 1 && tr.T[j] < tv) j++; vt.push(Math.round(tr.V[j] * 100)); }
   return { p: 3, c: S.cls, n: S.no, g: S.grp, t: `${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}`,
     cart: S.cart.replace('-', ''), r: tr.rate, tr: noOf(tr, idx), ntr: (S.trials[3] || []).length, v: +tr.V[im].toFixed(3), tv: +tr.T[im].toFixed(2), vk: tr.pick != null ? 'p' : 'm',
     vt, N: tr.T.length, h: sha256hex(tr.T.map((t, i) => `${t},${tr.V[i]}`).join(';')).slice(0, 16),
-    ml: tr.load == null ? '' : tr.load, a: +vtArea(tr).toFixed(3), gp: tr.gap || 0, cm: tr.cm || '', hh: tr.hh == null ? '' : tr.hh, dx: f3(pulledX(tr)), all: allRuns() };
+    ml: tr.load == null ? '' : tr.load, a: +vtArea(tr).toFixed(3), gp: tr.gap || 0, cm: tr.cm || '', hh: tr.hh == null ? '' : tr.hh, dx: f3(pulledX(tr)) };
 }
 async function makeImage3() {
   const tr = trial(), idx = cur, im = vmaxOf(tr);
@@ -1069,8 +1067,8 @@ async function makeImage3() {
   QR.draw(g, q, W0 - 34 - 262, 838, 262);
   return { url: cv.toDataURL('image/png'), payload, feat, version: q.version };
 }
-// No.4 の画像に入れる回：生徒は選んでいる回だけ（1 回目と 2 回目で 2 枚）。教師モードは全部の回
-const imgRuns4 = () => TEACH ? S.trials[4] || [] : [trial()];
+// No.4 の画像に入れる回：No.1・3 と同じく、選んでいる回だけ（1 回目と 2 回目で 2 枚）。途中の失敗は入れない
+const imgRuns4 = () => [trial()];
 const no4 = t => noOf(t, S.trials[4].indexOf(t));
 // No.4 の QR：先頭の p＝4 で形式を区別。ru＝画像に入れた回の要点（runLine）を ; でつなぐ。nr＝アプリに残っている回の数
 const QR_FIELDS_4 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'nr', 'ru', 'h'];
@@ -1082,7 +1080,7 @@ function features4() {
     cart: S.cart.replace('-', ''), r: last.rate, nr: S.trials[4].length, ru, h: sha256hex(raw).slice(0, 16) };
 }
 // No.4 の画像：F–x と v–t、下に「回・範囲・面積・v 最大・h・L」の表。
-// 教師モードだけ全部の回を重ねる（選んでいる回は太線、ほかは灰色）
+// imgRuns4 が複数の回を返せば重ねて描ける（選んでいる回は太線、ほかは灰色）。今は 1 回だけ
 async function makeImage4() {
   const list = imgRuns4(), sel = trial(), ci = list.indexOf(sel), one = list.length === 1;
   const W0 = 1600, H0 = 1131, cv = document.createElement('canvas'); cv.width = W0; cv.height = H0;
