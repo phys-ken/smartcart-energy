@@ -171,8 +171,9 @@ function watchMove() {
 }
 function setDemoBanner() {
   const real = REAL();
-  $('banner').firstChild.textContent = real ? '試作　' : '試作（見本データ）　';
+  $('banner').hidden = real;            // 本物のカートで測るときは何も出さない。見本データのときだけ、実際の測定でないことを示す
   $('btnShake').hidden = real;
+  $('btnQR').hidden = !DEMO;            // QR の中身を見るボタンは ?demo のときだけ
 }
 $('chCancel').onclick = () => { $('ovChooser').classList.remove('show'); $('connWarn').hidden = false; }; // 見つからずに閉じたとき
 $('btnHelp').onclick = () => popup('使い方', direct === 5 ? '1. クラス・出席番号・温度センサーの番号を入れて「接続」\n2. 測定開始 → 画面の手順のとおりに測る\n3. 画像を保存'

@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>エネルギー実験 測定（試作）</title>
-<link rel="stylesheet" href="style.css?v=1228d">
+<title>エネルギー実験 測定</title>
+<link rel="stylesheet" href="style.css?v=1228e">
 </head>
 <body>
-<div id="banner">試作（見本データ）　<button id="btnReset" class="linkbtn">記録と案内を初めの状態に戻す</button></div>
+<div id="banner" hidden>見本データ（実際の測定ではありません）　<button id="btnReset" class="linkbtn">記録と案内を初めの状態に戻す</button></div>
 
 <!-- ============ ホーム ============ -->
 <section id="vHome" class="view">
@@ -176,7 +176,7 @@
 <div id="ovImage" class="ov">
   <div class="imgbox">
     <div class="imgbar"><span class="spacer"></span>
-      <button class="btn demo" id="btnQR">QR の中身</button>
+      <button class="btn demo" id="btnQR" hidden>QR の中身</button>
       <button class="save" id="btnDownload">保存</button><button class="btn" id="btnCloseImg">閉じる</button></div>
     <img id="imgOut" alt="測定結果の画像">
     <pre id="qrText" hidden></pre>
@@ -207,7 +207,7 @@
 <script src="cart.js?v=1228d"></script>
 <script src="temp.js"></script>
 <script src="heatcalc.js"></script>
-<script src="app.js?v=1228d"></script>
+<script src="app.js?v=1228e"></script>
 <script src="heat5.js"></script>
 </body>
 </html>
