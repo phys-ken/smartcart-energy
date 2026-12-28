@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>エネルギー実験 測定</title>
-<link rel="stylesheet" href="style.css?v=1228e">
+<link rel="stylesheet" href="style.css?v=1228f">
 </head>
 <body>
 <div id="banner" hidden>見本データ（実際の測定ではありません）　<button id="btnReset" class="linkbtn">記録と案内を初めの状態に戻す</button></div>
@@ -76,6 +76,7 @@
         <label class="hrow honly"><span>はじめの高さ h<sub>1</sub></span><input id="inH1" inputmode="decimal" autocomplete="off" placeholder="未入力"><span class="u">m</span></label>
         <label class="hrow honly"><span>あとの高さ h<sub>2</sub><small>（全回共通）</small></span><input id="inH2" inputmode="decimal" autocomplete="off" placeholder="未入力"><span class="u">m</span></label>
         <label class="hrow p3only"><span>載せたおもりの質量</span><input id="inLoad3" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="未入力"><span class="u">g</span></label>
+        <label class="hrow p3only"><span>おもりの高さ h</span><input id="inHh3" inputmode="decimal" autocomplete="off" placeholder="未入力"><span class="u">m</span></label>
         <div class="hrow"><span id="r2vLab">v 最大（v–t）</span><b id="r2v" class="valV">—</b><span class="u">m/s</span></div>
         <button class="btn" id="r2Unpick" hidden style="min-height:36px;font-size:14px;margin-top:6px">最大に戻す</button>
       </div>
@@ -127,8 +128,9 @@
         <div class="wide plain"><small>範囲</small><b id="rR">—</b></div>
         <div><small>面積（F–x）</small><b id="rW" class="valF">—</b><span>N·m</span></div>
         <div><small id="rvLab">v 最大（v–t）</small><b id="rv" class="valV">—</b><span>m/s</span></div>
-        <label class="wide plain p14only srow"><small>カートに載せたおもりの質量（カートは含めない）</small><span class="sin"><input id="inLoad" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="未入力"><span>g</span></span></label>
-        <label class="wide plain p4only srow"><small>メジャーで測った距離 L（放した位置〜止まった位置）</small><span class="sin"><input id="inS" inputmode="decimal" autocomplete="off" placeholder="未入力"><span>m</span></span></label>
+        <label class="wide plain p14only srow half"><small>載せたおもりの質量</small><span class="sin"><input id="inLoad" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="未入力"><span>g</span></span></label>
+        <label class="wide plain p14only srow half"><small>おもりの高さ h</small><span class="sin"><input id="inHh" inputmode="decimal" autocomplete="off" placeholder="未入力"><span>m</span></span></label>
+        <label class="wide plain p4only srow"><small>レールの目盛りで測った距離 L（放した位置〜止まった位置）</small><span class="sin"><input id="inS" inputmode="decimal" autocomplete="off" placeholder="未入力"><span>m</span></span></label>
         <div class="wide" id="readRow"><small id="readHint"></small></div>
       </div>
     </div>
@@ -207,7 +209,8 @@
 <script src="cart.js?v=1228d"></script>
 <script src="temp.js"></script>
 <script src="heatcalc.js"></script>
-<script src="app.js?v=1228e"></script>
+<script src="app.js?v=1228f"></script>
+<script src="ask.js?v=1228f"></script>
 <script src="heat5.js"></script>
 </body>
 </html>
