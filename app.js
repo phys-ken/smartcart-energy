@@ -388,7 +388,7 @@ function startRecReal(no) {
       if (realRec !== R) return;
     }
   };
-  CART.onLoss = (ch, n) => { if (realRec === R) for (let i = 0; i < Math.min(n, 100); i++) (ch === 'F' ? R.fq : R.xq).push(null); };
+  CART.onLoss = (ch, n) => { if (realRec !== R) return; if (R.wait) { R.fq.length = R.xq.length = 0; CART.restart(); return; } for (let i = 0; i < Math.min(n, 100); i++) (ch === 'F' ? R.fq : R.xq).push(null); };
   // 送り直しのときは、力と位置の組をそろえ直す。途切れた時刻を覚えておき、次のデータが来たときに抜けた時間を数える
   CART.onStart = auto => { R.fq.length = R.xq.length = 0; if ((auto || R.wait) && R.brk == null) R.brk = CART.lastAt; };
   CART.restart();   // 測定の直前に送信を始め直す（長くつないだままの送信は途切れやすい）
@@ -404,8 +404,9 @@ function gotPair(R, f, x) {
   if (R.brk != null) {   // 途切れたあとの最初のデータ
     const sec = (performance.now() - R.brk) / 1000, jump = R.px == null ? 0 : Math.abs(x - R.px); R.brk = null;
     if (R.wait) {
-      R.raw = []; R.px = x;
-      if (jump > 0.02) { stopRec(); popup('もう一度測ってください', '手を放したところのデータが、カートから届きませんでした。\nカートを元の位置に戻して、もう一度測定してください。', () => {}); return; }
+      if (jump > 0.002) R.raw = [];
+      R.px = x;
+      if (jump > 0.005) { stopRec(); popup('もう一度測ってください', '手を放したところのデータが、カートから届きませんでした。\nカートを元の位置に戻して、もう一度測定してください。', () => {}); return; }
     } else { R.off += sec; R.tr.gap = +((R.tr.gap || 0) + sec).toFixed(2); }
   }
   R.px = x;
@@ -460,7 +461,10 @@ function stopRec() {
   if (t) for (const k of ['X', 'F', 'V']) t[k] = t[k].map(v => +v.toFixed(4)); // 保存するデータは小数 4 桁に丸める（1 回約 4 KB）
   save(); renderTrials(); updateTool(); redraw();
   const n = (S.trials[printNo] || []).length;
-  if (t && broken(t)) {
+  if (t && usesForce() && !window.LAB && t.T.length && !broken(t) && Math.max(...t.F) < 0.2) {   // 力が 0 のまま：糸が外れている、力のデータが合っていない
+    const i = cur; popup('力が測れていません', '力がずっと 0 のままでした。\n糸がカートのフックに付いているかを確認して、もう一度測定してください。',
+      () => { S.trials[printNo].splice(i, 1); cur = S.trials[printNo].length - 1; save(); renderTrials(); updateTool(); redraw(); }, { ok: 'この回を削除する', alt: ['残しておく', () => {}] });
+  } else if (t && broken(t)) {
     const i = cur; popup('データが抜けています', `カートからのデータが、測定の途中で${t.gap ? `約 ${t.gap.toFixed(1)} 秒` : ''}届きませんでした。\nこの回の速さや面積は正しくありません。もう一度測定してください。`,
       () => { S.trials[printNo].splice(i, 1); cur = S.trials[printNo].length - 1; save(); renderTrials(); updateTool(); redraw(); }, { ok: 'この回を削除する', alt: ['残しておく', () => {}] });
   } else if (n === 1 && !S.seen.rec1) {
@@ -805,7 +809,7 @@ addEventListener('resize', redraw);
 // 測定開始を押してから、カートが動き出すまでの案内（グラフの上）
 function waitNote(a) {
   const g = a.g, cx = a.w / 2, cy = a.h * 0.42, F = (sz, wt) => `${wt} ${sz}px "BIZ UDPGothic","Hiragino Sans",sans-serif`;
-  const sz = Math.min(26, a.w / 17), go = !realRec || (CART.fresh() && realRec.raw.length > 5);   // データが届いていることを確かめてから、放してよいと知らせる
+  const sz = Math.min(26, a.w / 17), go = !realRec || (CART.fresh() && realRec.px != null);   // データが届いていることを確かめてから、放してよいと知らせる
   const t1 = go ? '手を放すと、測定が始まります' : '準備中です', t2 = go ? 'それまでは、カートを支えたまま動かさないでください。' : 'まだ手を放さないでください。';
   g.font = F(sz, 700); const tw = Math.max(g.measureText(t1).width, 0); g.font = F(sz * 0.6, 400); const w = Math.max(tw, g.measureText(t2).width) + 44;
   g.fillStyle = 'rgba(22,25,29,.86)'; rr(g, cx - w / 2, cy - sz * 1.9, w, sz * 3.6, 16); g.fill();

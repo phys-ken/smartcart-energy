@@ -10,7 +10,7 @@
  * 接続している間はずっと連続送信を続ける（接続の確認・キャリブレーション・測定が同じデータで動く）。
  * 確認信号：台車は、受け取ったという返事（確認信号）が来ないと、約 6 秒で送るのをやめるらしい（2026-12-28 の予備実験）。4 パケットごとに返す。
  *   形は 2 通りを用意する。0＝番号 1 バイト（PASCO の pasco_python と同じ）、1＝5 バイト（はじめに使っていた形。効いていなかったらしい）。
- *   途切れたら、もう一方の形に替える。両方で途切れたら、測っていない間は 2.5 秒ごとに送信を始め直して、止まる前に更新する（renew）。
+ *   途切れたら、もう一方の形に替える。両方で途切れたら、測っていない間は 2 秒ごとに送信を始め直して、止まる前に更新する（renew）。
  * データが途切れたら（力と位置を別々に見る）、まず確認信号を送り直し、それでも来なければ約 1 秒で開始の命令を送り直す。
  *   送り直すと、止まっていた間に動いた分は、次の位置データ 1 個にまとまって届く（距離は合うが、速さはわからない）。
  * パケットの番号（0〜31）がとんだら、その分のデータは抜けている。onLoss(ch, 個数) で知らせる。
@@ -84,8 +84,9 @@
       await start(false);
       watchdog = setInterval(() => {
         if (!C.connected) return; const now = performance.now(), S = C.stat;
+        const xRef = xOld; xOld = C.x;                 // 動き出しているときは始め直さない
         if (C.lastAt > lastStart) S.life[mode] = Math.max(S.life[mode], (C.lastAt - lastStart) / 1000);   // 続けて届いた時間のいちばん長いもの
-        if (S.renew && !C.busy && now - lastStart > 2500) return void start(false);
+        if (S.renew && !C.busy && now - lastStart > 2000 && Math.abs(C.x - xRef) < 0.0005) return void start(false);
         for (const s of [1, 3]) {
           const st = ch[s], q = now - Math.max(st.last, lastStart); if (q <= tooLong(st)) continue;
           if (q > 1000) {
@@ -105,7 +106,7 @@
     },
   };
   const tooLong = st => Math.max(450, 3 * st.every);      // これより長く来なければ途切れたとみなす（ふだんの間隔の 3 倍）
-  let mode = 0;
+  let mode = 0, starting = false, xOld = 0;
   const ack = s => write(s, 5, mode ? [0, 0, 0, 0, ch[s].seq] : [ch[s].seq], true).catch(() => { C.stat && C.stat.ackErr++; });
   C.fresh = () => C.connected && [1, 3].every(s => ch[s] && ch[s].got > 0 && performance.now() - ch[s].last < tooLong(ch[s]));
   C.restart = () => start(false);
@@ -116,19 +117,24 @@
   async function start(auto) {
     C.onStart && C.onStart(auto);
     lastStart = performance.now();                    // 送り直しの間をあける（lastAt はデータが届いた時刻のまま。測定画面の「届いていません」に使う）
-    const old = ch, one = s => ({ buf: [], seq: null, since: 0, last: lastStart, got: 0, nudge: 0, every: (old[s] && old[s].every) || 60 });
-    ch = { 1: one(1), 3: one(3) };
+    const old = ch, one = s => ({ buf: [], seq: null, since: 0, last: auto || !old[s] ? lastStart : old[s].last, got: auto || !old[s] ? 0 : old[s].got, nudge: 0, every: (old[s] && old[s].every) || 60 });
+    ch = { 1: one(1), 3: one(3) }; starting = true;   // 命令が届くまでに来るのは前の送信の残り。番号がとんで見えるので、記録には使わない（位置の合計だけ進める）
     const us = Math.round(1e6 / hz), ms = Math.round(1000 / hz);
     try {
       for (const s of [1, 3]) await write(s, 2, [0x01, ...le32(us), 0, 0]);
       const p = [0x06]; for (let c = 0; c < 4; c++) { const v = c === 0 || c === 2 ? ms : 0; p.push(v & 255, (v >> 8) & 255); }
       await write(0, 2, p);
     } catch (e) { /* 次の見張りで送り直す */ }
+    starting = false; for (const s of [1, 3]) { ch[s].seq = null; ch[s].buf = []; }
   }
   function onData(s, dv) {
     const d = new Uint8Array(dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength));
     if (!d.length || d[0] >= 0x20 || !ch[s]) return;
     const st = ch[s], now = performance.now();
+    if (starting) {
+      if (s === 3 && now > settleX) for (let i = 1; i + 1 < d.length; i += 2) { const u = d[i] | (d[i + 1] << 8); C.x += (u >= 0x8000 ? u - 0x10000 : u) * POS_PER_COUNT; }
+      st.last = C.lastAt = now; return;
+    }
     if (st.seq === d[0]) return;                      // 同じパケットがもう一度届いた
     if (st.seq != null) {
       const miss = (d[0] - st.seq - 1) & 31, k = (d.length - 1) >> 1;
