@@ -84,7 +84,8 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 
 /* ---------------- ホーム ---------------- */
 function buildToc() {
-  $('toc').innerHTML = PRINTS.map(p => `<button class="row" data-no="${p.no}" ${p.ready ? '' : 'disabled'}>
+  // No.5（温度センサー）は一覧に出さない（実施しない見込み。本物の機器では未確認）。リンク ?no=5 からは今までどおり開ける
+  $('toc').innerHTML = PRINTS.filter(p => p.no !== 5).map(p => `<button class="row" data-no="${p.no}" ${p.ready ? '' : 'disabled'}>
     <div class="no">No.<b>${p.no}</b></div><div><h3>${p.title}</h3></div>
     <div class="graphs">${p.graphs.map(([g, k]) => `<span class="gchip" style="color:${COLORS[k]}">${g}</span>`).join('')}</div></button>`).join('')
     + `<button class="row" disabled style="background:var(--wash)"><div class="no" style="font-size:15px;color:var(--ink);font-weight:700">フリー</div><div><h3>自由に測る</h3></div><div class="graphs"><span class="gchip" style="color:var(--sub)">自由</span></div></button>`;
@@ -178,7 +179,7 @@ function setDemoBanner() {
 $('chCancel').onclick = () => { $('ovChooser').classList.remove('show'); $('connWarn').hidden = false; }; // 見つからずに閉じたとき
 $('btnHelp').onclick = () => popup('使い方', direct === 5 ? '1. クラス・出席番号・温度センサーの番号を入れて「接続」\n2. 測定開始 → 画面の手順のとおりに測る\n3. 画像を保存'
   : direct ? '1. クラス・出席番号・カート番号を入れて「接続」\n2. カートを少し動かして、接続を確認する\n3. 測定開始 → カートを放す → 停止\n4. 「終わり」のバーを動かす\n5. 画像を保存'
-  : '1. クラス・出席番号・カート番号を入れて「接続」\n2. プリントを選ぶ\n3. キャリブレーション\n4. 測定開始 → カートを放す → 停止\n5. 「終わり」のバーを動かす\n6. 画像を保存\n\nNo.5 は、プリントを選んでから温度センサーの番号を入れて「接続」し、画面の手順のとおりに測ります。', () => { S.seen = {}; save(); });
+  : '1. クラス・出席番号・カート番号を入れて「接続」\n2. プリントを選ぶ\n3. キャリブレーション\n4. 測定開始 → カートを放す → 停止\n5. 「終わり」のバーを動かす\n6. 画像を保存', () => { S.seen = {}; save(); });
 $('chItem').onclick = () => {
   $('ovChooser').classList.remove('show');
   connected = true; refreshConnect();
@@ -955,10 +956,13 @@ function features(tr, idx) { // QR に入れる特徴量（LLM で一括採点�
     xr: [+tr.X[i0].toFixed(3), +tr.X[i1].toFixed(3)], tr0: +tr.T[i0].toFixed(2), tr1: +tr.T[i1].toFixed(2),
     W: +W.toFixed(4), v: +tr.V[vc.i].toFixed(3), vt0: +tr.T[vc.i].toFixed(2), vk: vc.how === 'max' ? 'm' : 'p', vmax: +Math.max(...tr.V).toFixed(3),
     Fp: +Math.max(...tr.F).toFixed(3), xmax: +Math.max(...tr.X).toFixed(3), N: tr.T.length, fx, vt, h: sha256hex(raw).slice(0, 16), ml: tr.load == null ? '' : tr.load, a: +vtArea(tr).toFixed(3), gp: tr.gap || 0, cm: tr.cm || '',
-    hh: tr.hh == null ? '' : tr.hh, dx: f3(pulledX(tr)),
+    hh: tr.hh == null ? '' : tr.hh, dx: f3(pulledX(tr)), all: allRuns(),
   };
 }
-// 1 回分の要点（No.4 の QR で使う）：
+// 教師モードで QR に入れる回：消していない回のうち、直近の 10 回（これより多いと QR が細かくなって読めない）
+const recentRuns = () => (S.trials[printNo] || []).filter(t => t.T.length).slice(-10);
+const allRuns = () => TEACH ? recentRuns().map(t => runLine(t, noOf(t, S.trials[printNo].indexOf(t)))).join(';') : '';
+// 1 回分の要点（No.4 の QR と、教師モードの「直近の 10 回」で使う）：
 // 「番号,終わりの x（床に着いた位置）,その時刻,面積（F–x）,読んだ v,その時刻,読み方（m／p）,L,v–t の面積＝移動距離,載せたおもり g,抜けた時間 s,通信の調子,高さ h（入力）,引かれた距離（アプリの見積もり）」
 function runLine(t, no) {
   const ok = !vOnly() && spanOk(t), vc = vOnly() ? { i: vmaxOf(t), how: t.pick != null ? 'pick' : 'max' } : vChoice(t);
@@ -967,7 +971,7 @@ function runLine(t, no) {
 }
 // QR の中身：決まった順に「|」で並べ → deflate → base64url。先頭の SK2. が形式の目印。
 // 採点スクリプトは同じ順の名前（QR_FIELDS）を付け直して LLM に渡す。人がスマホで読んでも記号の列にしか見えない。
-const QR_FIELDS = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'xr', 'tr0', 'tr1', 'W', 'v', 'vk', 'vt0', 'vmax', 'Fp', 'xmax', 'N', 'fx', 'vt', 'h', 'ml', 'a', 'gp', 'cm', 'hh', 'dx'];   // ml：載せたおもり（g）　a：v–t の面積＝移動距離（m）　gp：抜けた時間（s）　cm：通信の調子　hh：おもりの高さ（入力、m）　dx：引かれた距離（アプリの見積もり、m）
+const QR_FIELDS = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'xr', 'tr0', 'tr1', 'W', 'v', 'vk', 'vt0', 'vmax', 'Fp', 'xmax', 'N', 'fx', 'vt', 'h', 'ml', 'a', 'gp', 'cm', 'hh', 'dx', 'all'];   // all：直近の 10 回（教師モードだけ。生徒は空） ml：載せたおもり（g）　a：v–t の面積＝移動距離（m）　gp：抜けた時間（s）　cm：通信の調子　hh：おもりの高さ（入力、m）　dx：引かれた距離（アプリの見積もり、m）
 const short = v => Array.isArray(v) ? v.map(short).join(',') : typeof v === 'number' ? String(v).replace(/^0\./, '.').replace(/^-0\./, '-.') : String(v).replace(/[|]/g, '');
 async function qrPayload(obj, fields = QR_FIELDS) {
   const text = new TextEncoder().encode(fields.map(k => short(obj[k])).join('|')), z = await deflate(text);
@@ -1035,14 +1039,14 @@ function metaCond(meta, tr) {
   if (tr.hh != null) { meta.splice(meta.findIndex(m => m[0] === 'サンプリング'), 1); meta.push(['高さ h', `${tr.hh} m`]); }
 }
 // No.3 の QR と画像：1 回分の v–t と、読んだ v
-const QR_FIELDS_3 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'v', 'tv', 'vk', 'vt', 'N', 'h', 'ml', 'a', 'gp', 'cm', 'hh', 'dx'];
+const QR_FIELDS_3 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'v', 'tv', 'vk', 'vt', 'N', 'h', 'ml', 'a', 'gp', 'cm', 'hh', 'dx', 'all'];
 function features3(tr, idx) {
   const im = vmaxOf(tr), d = new Date(tr.at), p2 = n => String(n).padStart(2, '0');
   const vt = []; const tEnd = tr.T[tr.T.length - 1]; for (let k = 0; k <= 15; k++) { const tv = tEnd * k / 15; let j = 0; while (j < tr.T.length - 1 && tr.T[j] < tv) j++; vt.push(Math.round(tr.V[j] * 100)); }
   return { p: 3, c: S.cls, n: S.no, g: S.grp, t: `${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}`,
     cart: S.cart.replace('-', ''), r: tr.rate, tr: noOf(tr, idx), ntr: (S.trials[3] || []).length, v: +tr.V[im].toFixed(3), tv: +tr.T[im].toFixed(2), vk: tr.pick != null ? 'p' : 'm',
     vt, N: tr.T.length, h: sha256hex(tr.T.map((t, i) => `${t},${tr.V[i]}`).join(';')).slice(0, 16),
-    ml: tr.load == null ? '' : tr.load, a: +vtArea(tr).toFixed(3), gp: tr.gap || 0, cm: tr.cm || '', hh: tr.hh == null ? '' : tr.hh, dx: f3(pulledX(tr)) };
+    ml: tr.load == null ? '' : tr.load, a: +vtArea(tr).toFixed(3), gp: tr.gap || 0, cm: tr.cm || '', hh: tr.hh == null ? '' : tr.hh, dx: f3(pulledX(tr)), all: allRuns() };
 }
 async function makeImage3() {
   const tr = trial(), idx = cur, im = vmaxOf(tr);
@@ -1067,8 +1071,8 @@ async function makeImage3() {
   QR.draw(g, q, W0 - 34 - 262, 838, 262);
   return { url: cv.toDataURL('image/png'), payload, feat, version: q.version };
 }
-// No.4 の画像に入れる回：No.1・3 と同じく、選んでいる回だけ（1 回目と 2 回目で 2 枚）。途中の失敗は入れない
-const imgRuns4 = () => [trial()];
+// No.4 の画像に入れる回：生徒は、No.1・3 と同じく選んでいる回だけ（1 回目と 2 回目で 2 枚）。教師モードは直近の 10 回（選んでいる回は必ず入れる）
+const imgRuns4 = () => { if (!TEACH) return [trial()]; const r = recentRuns(); return r.includes(trial()) ? r : [trial(), ...r.slice(1)]; };
 const no4 = t => noOf(t, S.trials[4].indexOf(t));
 // No.4 の QR：先頭の p＝4 で形式を区別。ru＝画像に入れた回の要点（runLine）を ; でつなぐ。nr＝アプリに残っている回の数
 const QR_FIELDS_4 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'nr', 'ru', 'h'];
@@ -1080,7 +1084,7 @@ function features4() {
     cart: S.cart.replace('-', ''), r: last.rate, nr: S.trials[4].length, ru, h: sha256hex(raw).slice(0, 16) };
 }
 // No.4 の画像：F–x と v–t、下に「回・範囲・面積・v 最大・h・L」の表。
-// imgRuns4 が複数の回を返せば重ねて描ける（選んでいる回は太線、ほかは灰色）。今は 1 回だけ
+// 教師モードで複数の回があるときは重ねて描く（選んでいる回は太線、ほかは灰色）
 async function makeImage4() {
   const list = imgRuns4(), sel = trial(), ci = list.indexOf(sel), one = list.length === 1;
   const W0 = 1600, H0 = 1131, cv = document.createElement('canvas'); cv.width = W0; cv.height = H0;
@@ -1234,6 +1238,20 @@ if (window.CART) {
   const no = +new URLSearchParams(location.search).get('no');
   if (PRINTS.some(p => p.no === no && p.ready)) setDirect(no);
   $('btnList').onclick = () => setDirect(0);
+}
+/* ---------------- 教師モード（?teacher） ----------------
+ * はじめの画面で、クラス・出席番号・班をすべて 99 にすると入る。上の帯に出し、「生徒用に戻る」で抜ける。
+ * 半オンライン実験（lab.html）は、先生用のリンクが別にあるので対象にしない（CART が無い） */
+if (window.CART) {
+  const go = on => { const u = new URL(location.href); if (on) u.searchParams.set('teacher', '1'); else { u.searchParams.delete('teacher'); u.searchParams.delete('mode'); } location.href = u.href; };
+  if (TEACH) {
+    const bar = document.createElement('div'); bar.id = 'teachBar';
+    bar.innerHTML = '教師モード（QR に、消していない回のうち直近の 10 回が入ります）　<button class="linkbtn" id="btnStudent">生徒用に戻る</button>';
+    $('banner').after(bar); $('btnStudent').onclick = () => { if (!recording) go(false); };
+  } else WHO.forEach(([id]) => $(id).addEventListener('input', () => {
+    if (!WHO.every(([, , key]) => S[key] === '99')) return;
+    WHO.forEach(([i, , key]) => { S[key] = ''; $(i).value = ''; }); save(); go(true);   // 99 は生徒用の記録に残さない
+  }));
 }
 $('btnReset').onclick = () => { S.trials = {}; S.seen = {}; save(); cur = -1; renderTrials(); updateTool(); redraw(); toast('初めの状態に戻しました'); };
 /* ---------------- 設定（右上の歯車） ---------------- */
