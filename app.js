@@ -64,7 +64,7 @@ bindInput($('inCart'), 'cart', v => { const d = toHalf(v).replace(/\D/g, '').sli
 const normG = v => toHalf(v).replace(/\D/g, '').slice(0, 4);
 S.load = S.load == null ? '' : S.load;
 if ($('inLoad0')) bindInput($('inLoad0'), 'load', normG);   // 半オンライン実験（lab.html）には無い
-const loadNow = () => printNo === 1 && !window.LAB && S.load !== '' ? { load: S.load } : {};
+const loadNow = () => [1, 3, 4].includes(printNo) && !window.LAB && S.load !== '' ? { load: S.load } : {};
 const cartOk = () => /^\d{3}-\d{3}$/.test(S.cart);
 function refreshConnect() {
   const b = $('btnConnect');
@@ -114,7 +114,7 @@ function setDirect(no) {
 function directMissing() {
   if (!direct) return false;
   const miss = WHO.filter(([, , key]) => key !== 'grp' && !S[key]);
-  if (direct === 1 && S.load === '') miss.push(['inLoad0', '', 'load', '載せたおもりの質量']);
+  if ([1, 3, 4].includes(direct) && S.load === '') miss.push(['inLoad0', '', 'load', '載せたおもりの質量']);
   if (miss.length) { toast(`${miss.map(w => w[3]).join('・')}が入力されていません。`); $(miss[0][0]).focus(); }
   return miss.length > 0;
 }
@@ -377,13 +377,21 @@ function startRecReal(no) {
   const tr = { ...loadNow(), no, at: new Date().toISOString(), rate: RATE, T: [], X: [], F: [], V: [], sel: null, pick: null };
   (S.trials[printNo] = S.trials[printNo] || []).push(tr); cur = S.trials[printNo].length - 1;
   const R = realRec = { tr, fq: [], xq: [], k: Math.max(1, Math.round(0.02 * RATE)) };
-  resetReal(R); R.wait = true; R.raw = [];
+  resetReal(R); R.wait = true; R.raw = []; R.brk = R.px = R.lf = R.lx = null;
   CART.onSample = (ch, v) => {
     if (realRec !== R) return;
     (ch === 'F' ? R.fq : R.xq).push(v);
-    while (R.fq.length && R.xq.length) gotPair(R, R.fq.shift() - fOff, R.xq.shift());
+    while (R.fq.length && R.xq.length) {
+      const f = R.fq.shift(), x = R.xq.shift();                 // null＝抜けたデータ（直前の値で埋める。抜けた時間は gap に足す）
+      if (f == null || x == null) R.hole++; R.lf = f == null ? R.lf : f - fOff; R.lx = x == null ? R.lx : x;
+      if (R.lf != null && R.lx != null) gotPair(R, R.lf, R.lx);
+      if (realRec !== R) return;
+    }
   };
-  CART.onStart = () => { R.fq.length = R.xq.length = 0; };   // 送り直しのときは、力と位置の組をそろえ直す
+  CART.onLoss = (ch, n) => { if (realRec === R) for (let i = 0; i < Math.min(n, 100); i++) (ch === 'F' ? R.fq : R.xq).push(null); };
+  // 送り直しのときは、力と位置の組をそろえ直す。途切れた時刻を覚えておき、次のデータが来たときに抜けた時間を数える
+  CART.onStart = auto => { R.fq.length = R.xq.length = 0; if (auto) { if (R.brk == null) R.brk = CART.lastAt; } };
+  CART.restart();   // 測定の直前に送信を始め直す（長くつないだままの送信は途切れやすい）
   recording = setInterval(() => {
     redraw(); updateTool();
     if (!CART.connected) return;
@@ -391,8 +399,16 @@ function startRecReal(no) {
   }, 100);
   $('btnRec').classList.add('on'); renderTrials(); updateTool();
 }
-function resetReal(R) { Object.assign(R, { x0: 0, dS: 0, fS: 1, fSum: 0 }); for (const k of ['T', 'X', 'F', 'V']) R.tr[k] = []; }
+function resetReal(R) { Object.assign(R, { x0: 0, dS: 0, fS: 1, fSum: 0, off: 0, hole: 0 }); delete R.tr.gap; for (const k of ['T', 'X', 'F', 'V']) R.tr[k] = []; }
 function gotPair(R, f, x) {
+  if (R.brk != null) {   // 途切れたあとの最初のデータ
+    const sec = (performance.now() - R.brk) / 1000, jump = R.px == null ? 0 : Math.abs(x - R.px); R.brk = null;
+    if (R.wait) {
+      R.raw = []; R.px = x;
+      if (jump > 0.05) { stopRec(); popup('もう一度測ってください', '手を放したところのデータが、カートから届きませんでした。\nカートを元の位置に戻して、もう一度測定してください。', () => {}); return; }
+    } else { R.off += sec; R.tr.gap = +((R.tr.gap || 0) + sec).toFixed(2); }
+  }
+  R.px = x;
   if (R.wait) {
     const w = R.raw; w.push([f, x]); if (w.length > 5 * RATE) w.shift();
     const n = w.length, v = i => Math.abs(w[i][1] - w[i - 1][1]) * RATE;
@@ -414,18 +430,25 @@ function addPair(R, f, x) {
   const fs = R.fSum < 0 ? -1 : 1;
   if (fs !== R.fS) { R.fS = fs; tr.F = tr.F.map(v => -v); }
   const X = x * (R.dS || 1);
-  tr.T.push(+(n / RATE).toFixed(4)); tr.X.push(X); tr.F.push(f * R.fS);
-  tr.V.push(n >= R.k ? (X - tr.X[n - R.k]) / (R.k / RATE) : 0);
+  tr.T.push(+(n / RATE + R.off).toFixed(4)); tr.X.push(X); tr.F.push(f * R.fS);   // off：途切れていた時間
+  tr.V.push(n >= R.k ? (X - tr.X[n - R.k]) / (tr.T[n] - tr.T[n - R.k]) : 0);
 }
 function finishRecReal() {
-  CART.onSample = null; CART.onStart = null;
-  const tr = realRec.tr, k = realRec.k, n = tr.X.length; realRec = null;
-  tr.V = tr.X.map((_, i) => { const a = Math.max(0, i - k), b = Math.min(n - 1, i + k); return b > a ? (tr.X[b] - tr.X[a]) / ((b - a) / RATE) : 0; });
+  CART.onSample = null; CART.onStart = null; CART.onLoss = null;
+  const R = realRec, tr = R.tr, k = R.k, n = tr.X.length; realRec = null;
+  if (R.brk != null) tr.gap = +((tr.gap || 0) + (performance.now() - R.brk) / 1000).toFixed(2);   // 途切れたまま止めた
+  if (R.hole) tr.gap = +((tr.gap || 0) + R.hole / RATE).toFixed(2);
+  const s = CART.stat; if (s) tr.cm = [s.re, s.lost, s.ackErr, s.gap, s.spp].join('/');   // 通信の調子（QR に入れて、あとで調べる）
+  tr.V = tr.X.map((_, i) => { const a = Math.max(0, i - k), b = Math.min(n - 1, i + k); return b > a ? (tr.X[b] - tr.X[a]) / (tr.T[b] - tr.T[a]) : 0; });
 }
+// 移動距離：v–t グラフの面積（記録全体）
+function vtArea(t) { let s = 0; for (let i = 1; i < t.T.length; i++) s += (t.V[i] + t.V[i - 1]) / 2 * (t.T[i] - t.T[i - 1]); return s; }
+// データが抜けた回か（0.1 秒以上の抜け、またはカートでは出ない速さ）
+const broken = t => (t.gap || 0) >= 0.1 || t.V.some(v => Math.abs(v) > 5);
 function stopRec() {
   // カートが動き出す前に止めたとき：この回はなかったことにする（番号も戻す）
   if (waiting()) {
-    clearInterval(recording); clearTimeout(demoWait); if (realRec) { CART.onSample = null; CART.onStart = null; realRec = null; }
+    clearInterval(recording); clearTimeout(demoWait); if (realRec) { CART.onSample = null; CART.onStart = null; CART.onLoss = null; realRec = null; }
     recording = null; S.trials[printNo].pop(); S.seq[printNo]--; cur = S.trials[printNo].length - 1;
     $('btnRec').classList.remove('on'); save(); renderTrials(); updateTool(); redraw(); return;
   }
@@ -437,7 +460,10 @@ function stopRec() {
   if (t) for (const k of ['X', 'F', 'V']) t[k] = t[k].map(v => +v.toFixed(4)); // 保存するデータは小数 4 桁に丸める（1 回約 4 KB）
   save(); renderTrials(); updateTool(); redraw();
   const n = (S.trials[printNo] || []).length;
-  if (n === 1 && !S.seen.rec1) {
+  if (t && broken(t)) {
+    const i = cur; popup('データが抜けています', `カートからのデータが、測定の途中で${t.gap ? `約 ${t.gap.toFixed(1)} 秒` : ''}届きませんでした。\nこの回の速さや面積は正しくありません。もう一度測定してください。`,
+      () => { S.trials[printNo].splice(i, 1); cur = S.trials[printNo].length - 1; save(); renderTrials(); updateTool(); redraw(); }, { ok: 'この回を削除する', alt: ['残しておく', () => {}] });
+  } else if (n === 1 && !S.seen.rec1) {
     popup('1 回目の測定', 'もう一度測定しても、このデータは消えません。', () => { S.seen.rec1 = true; save(); });
   } else if (n === 2 && !S.seen.coachTrials) {
     coach($('trials'), '測定の切り替え', 'ここで 1 回目・2 回目を切り替えます。画像にする回を選んでから保存します。', () => { S.seen.coachTrials = true; save(); });
@@ -721,6 +747,7 @@ function redraw2() {
   const picked = tr && tr.pick != null;
   $('r2vLab').textContent = picked ? `v（t ＝ ${tr.T[tr.pick].toFixed(2)} s）` : 'v 最大（v–t）'; // No.2 は v–t だけなので短く
   $('r2Unpick').hidden = !picked;
+  showLoad('inLoad3');
   // 右の欄
   const no = tr ? noOf(tr, cur) : null;
   $('r2Title').textContent = tr ? `${no} 回目` : '—';
@@ -734,12 +761,13 @@ const normNum = v => toHalf(v).replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1')
 $('inH1').addEventListener('input', e => { const v = normNum(e.target.value); e.target.value = v; const t = trial(); if (t) { t.h1 = v === '' ? null : v; save(); redraw2(); } });
 $('inH2').addEventListener('input', e => { const v = normNum(e.target.value); e.target.value = v; S.h2 = v === '' ? null : v; save(); redraw2(); });
 
+function showLoad(id) { const el = $(id), t = trial(); if (!el) return; if (document.activeElement !== el) el.value = t && t.load != null ? t.load : S.load; el.disabled = !!recording; }
 function redraw() {
   if (document.body.dataset.v !== 'meas') return;
   if (printNo === 5) return window.H5 && H5.refresh(); // No.5：温度の画面（接続の表示・読み取りも直す）
   if (vOnly()) return redraw2(); // No.2・No.3：v–t だけの画面
   const tr = trial() || { T: [], X: [], F: [], V: [], sel: null, pick: null };
-  if (printNo === 1 && $('inLoad') && document.activeElement !== $('inLoad')) { const t = trial(); $('inLoad').value = t && t.load != null ? t.load : S.load; $('inLoad').disabled = !!recording; }
+  showLoad('inLoad');
   if (printNo === 4 && document.activeElement !== $('inS')) { $('inS').value = trial() && trial().s != null ? trial().s : ''; $('inS').disabled = !trial() || !!recording; }
   const a = fitCanvas($('cvFX')), b = fitCanvas($('cvVT'));
   const afx = zoomed('fx', axes(BASE.fx, tr.X, forceForAxis(tr))), avt = zoomed('vt', axes(BASE.vt, tr.T, tr.V));
@@ -776,7 +804,8 @@ addEventListener('resize', redraw);
 // 測定開始を押してから、カートが動き出すまでの案内（グラフの上）
 function waitNote(a) {
   const g = a.g, cx = a.w / 2, cy = a.h * 0.42, F = (sz, wt) => `${wt} ${sz}px "BIZ UDPGothic","Hiragino Sans",sans-serif`;
-  const sz = Math.min(26, a.w / 17), t1 = '手を放すと、測定が始まります', t2 = 'それまでは、カートを支えたまま動かさないでください。';
+  const sz = Math.min(26, a.w / 17), go = !realRec || (CART.fresh() && realRec.raw.length > 5);   // データが届いていることを確かめてから、放してよいと知らせる
+  const t1 = go ? '手を放すと、測定が始まります' : '準備中です', t2 = go ? 'それまでは、カートを支えたまま動かさないでください。' : 'まだ手を放さないでください。';
   g.font = F(sz, 700); const tw = Math.max(g.measureText(t1).width, 0); g.font = F(sz * 0.6, 400); const w = Math.max(tw, g.measureText(t2).width) + 44;
   g.fillStyle = 'rgba(22,25,29,.86)'; rr(g, cx - w / 2, cy - sz * 1.9, w, sz * 3.6, 16); g.fill();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = F(sz, 700); g.fillText(t1, cx, cy - sz * 0.35); g.font = F(sz * 0.6, 400); g.fillText(t2, cx, cy + sz * 0.95); g.textAlign = 'left';
@@ -897,12 +926,12 @@ function features(tr, idx) { // QR に入れる特徴量（LLM で一括採点�
     cart: S.cart.replace('-', ''), r: tr.rate, tr: noOf(tr, idx), ntr: (S.trials[printNo] || []).length,
     xr: [+tr.X[i0].toFixed(3), +tr.X[i1].toFixed(3)], tr0: +tr.T[i0].toFixed(2), tr1: +tr.T[i1].toFixed(2),
     W: +W.toFixed(4), v: +tr.V[vc.i].toFixed(3), vt0: +tr.T[vc.i].toFixed(2), vk: vc.how === 'max' ? 'm' : 'p', vmax: +Math.max(...tr.V).toFixed(3),
-    Fp: +Math.max(...tr.F).toFixed(3), xmax: +Math.max(...tr.X).toFixed(3), N: tr.T.length, fx, vt, h: sha256hex(raw).slice(0, 16), ml: tr.load == null ? '' : tr.load,
+    Fp: +Math.max(...tr.F).toFixed(3), xmax: +Math.max(...tr.X).toFixed(3), N: tr.T.length, fx, vt, h: sha256hex(raw).slice(0, 16), ml: tr.load == null ? '' : tr.load, a: +vtArea(tr).toFixed(3), gp: tr.gap || 0, cm: tr.cm || '',
   };
 }
 // QR の中身：決まった順に「|」で並べ → deflate → base64url。先頭の SK2. が形式の目印。
 // 採点スクリプトは同じ順の名前（QR_FIELDS）を付け直して LLM に渡す。人がスマホで読んでも記号の列にしか見えない。
-const QR_FIELDS = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'xr', 'tr0', 'tr1', 'W', 'v', 'vk', 'vt0', 'vmax', 'Fp', 'xmax', 'N', 'fx', 'vt', 'h', 'ml'];   // ml：カートに載せたおもり（g。No.1）
+const QR_FIELDS = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'xr', 'tr0', 'tr1', 'W', 'v', 'vk', 'vt0', 'vmax', 'Fp', 'xmax', 'N', 'fx', 'vt', 'h', 'ml', 'a', 'gp', 'cm'];   // ml：載せたおもり（g）　a：v–t の面積＝移動距離（m）　gp：抜けた時間（s）　cm：通信の調子
 const short = v => Array.isArray(v) ? v.map(short).join(',') : typeof v === 'number' ? String(v).replace(/^0\./, '.').replace(/^-0\./, '-.') : String(v).replace(/[|]/g, '');
 async function qrPayload(obj, fields = QR_FIELDS) {
   const text = new TextEncoder().encode(fields.map(k => short(obj[k])).join('|')), z = await deflate(text);
@@ -927,7 +956,7 @@ function simStamp(g, W0) {
 const QR_FIELDS_2 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'h2', 'nr', 'ru', 'h'];
 function features2() {
   const list = S.trials[2] || [], last = list[list.length - 1], d = new Date(last.at), p2 = n => String(n).padStart(2, '0');
-  const ru = list.map((t, i) => { const im = vmaxOf(t); return [noOf(t, i), t.h1 == null ? '' : t.h1, t.V[im].toFixed(3), t.T[im].toFixed(2), t.pick != null ? 'p' : 'm'].join(','); }).join(';');
+  const ru = list.map((t, i) => { const im = vmaxOf(t); return [noOf(t, i), t.h1 == null ? '' : t.h1, t.V[im].toFixed(3), t.T[im].toFixed(2), t.pick != null ? 'p' : 'm', vtArea(t).toFixed(3), t.gap || 0, t.cm || ''].join(','); }).join(';');
   const raw = list.map(t => t.T.map((x, i) => `${x},${t.V[i]}`).join(';')).join('/');
   return { p: 2, c: S.cls, n: S.no, g: S.grp, t: `${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}`,
     cart: S.cart.replace('-', ''), r: last.rate, h2: S.h2 == null ? '' : S.h2, nr: list.length, ru, h: sha256hex(raw).slice(0, 16) };
@@ -965,13 +994,14 @@ async function makeImage2() {
   return { url: cv.toDataURL('image/png'), payload, feat, version: q.version };
 }
 // No.3 の QR と画像：1 回分の v–t と、読んだ v
-const QR_FIELDS_3 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'v', 'tv', 'vk', 'vt', 'N', 'h'];
+const QR_FIELDS_3 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'tr', 'ntr', 'v', 'tv', 'vk', 'vt', 'N', 'h', 'ml', 'a', 'gp', 'cm'];
 function features3(tr, idx) {
   const im = vmaxOf(tr), d = new Date(tr.at), p2 = n => String(n).padStart(2, '0');
   const vt = []; const tEnd = tr.T[tr.T.length - 1]; for (let k = 0; k <= 15; k++) { const tv = tEnd * k / 15; let j = 0; while (j < tr.T.length - 1 && tr.T[j] < tv) j++; vt.push(Math.round(tr.V[j] * 100)); }
   return { p: 3, c: S.cls, n: S.no, g: S.grp, t: `${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}`,
     cart: S.cart.replace('-', ''), r: tr.rate, tr: noOf(tr, idx), ntr: (S.trials[3] || []).length, v: +tr.V[im].toFixed(3), tv: +tr.T[im].toFixed(2), vk: tr.pick != null ? 'p' : 'm',
-    vt, N: tr.T.length, h: sha256hex(tr.T.map((t, i) => `${t},${tr.V[i]}`).join(';')).slice(0, 16) };
+    vt, N: tr.T.length, h: sha256hex(tr.T.map((t, i) => `${t},${tr.V[i]}`).join(';')).slice(0, 16),
+    ml: tr.load == null ? '' : tr.load, a: +vtArea(tr).toFixed(3), gp: tr.gap || 0, cm: tr.cm || '' };
 }
 async function makeImage3() {
   const tr = trial(), idx = cur, im = vmaxOf(tr);
@@ -983,7 +1013,9 @@ async function makeImage3() {
   g.fillRect(64, 128, W0 - 128, 2.5);
   const d = new Date(tr.at), p2 = n => String(n).padStart(2, '0');
   const meta = [['クラス', S.cls || '—'], ['番号', S.no || '—'], ['班', S.grp || '—'], ['日時', `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`], ['カート', S.cart], ['測定', `${noOf(tr, idx)} 回目`], ['サンプリング', `${tr.rate} Hz`]];
+  if (tr.load != null && tr.load !== '') meta.push(['載せたおもり', `${tr.load} g`]);
   let mx = 64; for (const [k, v] of meta) { g.font = F(21); g.fillStyle = '#333'; g.fillText(k, mx, 170); mx += g.measureText(k).width + 6; g.font = F(24, 700); g.fillStyle = '#111'; g.fillText(v, mx, 170); mx += g.measureText(v).width + 30; }
+  if (broken(tr)) { g.font = F(21, 700); g.fillText('※ カートからのデータが途中で抜けている', 260, 214); }
   g.font = F(21, 700); g.fillText('v–t グラフ', 64, 214);
   drawChart(g, { x: 40, y: 222, w: 1000, h: 860 }, tr.T, tr.V, { ...PRINT, ...BASE2, scale: 1.55, color: '#111', lw: 3, mark: im, markLabel: `${tr.pick != null ? '' : '最大 '}${tr.V[im].toFixed(2)} m/s` });
   // 表（1 行）
@@ -995,14 +1027,14 @@ async function makeImage3() {
   return { url: cv.toDataURL('image/png'), payload, feat, version: q.version };
 }
 // No.4 の QR：先頭の p＝4 で形式を区別。ru＝各回の
-// 「番号,終わりの x（床に着いた位置）,その時刻,面積（F–x）,読んだ v,その時刻,読み方（m／p）,L（メジャー）」を ; でつなぐ
+// 「番号,終わりの x（床に着いた位置）,その時刻,面積（F–x）,読んだ v,その時刻,読み方（m／p）,L（メジャー）,v–t の面積＝移動距離,載せたおもり g,抜けた時間 s,通信の調子」を ; でつなぐ
 const QR_FIELDS_4 = ['p', 'c', 'n', 'g', 't', 'cart', 'r', 'nr', 'ru', 'h'];
 function features4() {
   const list = S.trials[4] || [], last = list[list.length - 1], d = new Date(last.at), p2 = n => String(n).padStart(2, '0');
   const ru = list.map((t, i) => {
     const ok = spanOk(t), vc = vChoice(t);
     return [noOf(t, i), ok ? t.X[t.sel[1]].toFixed(3) : '', ok ? t.T[t.sel[1]].toFixed(2) : '', ok ? areaOf(t).toFixed(4) : '',
-      vc ? t.V[vc.i].toFixed(3) : '', vc ? t.T[vc.i].toFixed(2) : '', vc ? (vc.how === 'max' ? 'm' : 'p') : '', t.s == null ? '' : t.s].join(',');
+      vc ? t.V[vc.i].toFixed(3) : '', vc ? t.T[vc.i].toFixed(2) : '', vc ? (vc.how === 'max' ? 'm' : 'p') : '', t.s == null ? '' : t.s, vtArea(t).toFixed(3), t.load == null ? '' : t.load, t.gap || 0, t.cm || ''].join(',');
   }).join(';');
   const raw = list.map(t => t.T.map((x, i) => `${x},${t.X[i]},${t.F[i]},${t.V[i]}`).join(';')).join('/');
   return { p: 4, c: S.cls, n: S.no, g: S.grp, t: `${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}${p2(d.getHours())}${p2(d.getMinutes())}`,
@@ -1055,19 +1087,20 @@ async function makeImage4() {
   tops.forEach(q => g.fillText(q.n.join('・'), q.x, q.y));
   g.textAlign = 'left';
   // 表（画面の読み取り欄と同じ言葉）
-  const head = ['回', '範囲〔m〕', '面積（F–x）〔N·m〕', 'v 最大（v–t）〔m/s〕', 'L〔m〕'], cw = [90, 250, 240, 250, 150];
+  const head = ['回', '範囲〔m〕', '面積（F–x）〔N·m〕', 'v 最大（v–t）〔m/s〕', 'L〔m〕', 'おもり〔g〕'], cw = [80, 230, 230, 240, 140, 140];
   const tx = 64, ty = 748, rh = Math.min(46, Math.floor((H0 - 84 - ty) / (list.length + 1))); // 下に注記 2 行分を残す
   g.strokeStyle = '#222'; g.lineWidth = 1.5;
   let cx = tx; head.forEach((h, j) => { g.fillStyle = '#eee'; g.fillRect(cx, ty, cw[j], rh); g.strokeRect(cx, ty, cw[j], rh); g.fillStyle = '#111'; g.font = F(19, 700); g.textAlign = 'center'; g.fillText(h, cx + cw[j] / 2, ty + rh / 2 + 7); cx += cw[j]; });
   list.forEach((t, i) => {
     const ok = spanOk(t), vc = vChoice(t), y = ty + rh * (i + 1);
     const row = [noOf(t, i), ok ? `${t.X[t.sel[0]].toFixed(2)} 〜 ${t.X[t.sel[1]].toFixed(2)}` : '—', ok ? areaOf(t).toFixed(3) : '—',
-      vc ? t.V[vc.i].toFixed(2) + (vc.how === 'pick' ? ' *' : '') : '—', t.s != null ? t.s : '—'];
+      vc ? t.V[vc.i].toFixed(2) + (vc.how === 'pick' ? ' *' : '') : '—', t.s != null ? t.s : '—', t.load != null && t.load !== '' ? t.load : '—'];
     let x = tx;
     row.forEach((v, j) => { if (i === cur) { g.fillStyle = '#f2f2f2'; g.fillRect(x, y, cw[j], rh); } g.strokeRect(x, y, cw[j], rh); g.fillStyle = '#111'; g.font = F(21, i === cur ? 700 : 400); g.fillText(String(v), x + cw[j] / 2, y + rh / 2 + 7); x += cw[j]; });
   });
   g.textAlign = 'left';
-  const notes = ['L はメジャーで測った距離（放した位置〜止まった位置）'];
+  const notes = ['L はメジャーで測った距離（放した位置〜止まった位置）'], bad = list.map((t, i) => broken(t) ? noOf(t, i) : 0).filter(Boolean);
+  if (bad.length) notes.unshift(`${bad.join('・')} 回目は、カートからのデータが途中で抜けている`);
   if (list.some(t => t.pick != null)) notes.push('* は v–t の点を選んで読んだ値');
   g.font = F(17); g.fillStyle = '#333'; notes.forEach((s, k) => g.fillText(s, tx, ty + rh * (list.length + 1) + 26 + k * 24));
   const feat = features4(), payload = await qrPayload(feat, QR_FIELDS_4), q = QR.encode([...new TextEncoder().encode(payload)], 'M');
@@ -1089,9 +1122,9 @@ async function makeImage() {
   g.fillRect(64, 128, W0 - 128, 2.5);
   const d = new Date(tr.at), p2 = n => String(n).padStart(2, '0');
   const meta = [['クラス', S.cls || '—'], ['番号', S.no || '—'], ['班', S.grp || '—'], ['日時', `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`], ['カート', S.cart], ['測定', `${noOf(tr, idx)} 回目`], ['サンプリング', `${tr.rate} Hz`]];
-  if (printNo === 1 && tr.load != null && tr.load !== '') meta.push(['載せたおもり', `${tr.load} g`]);
+  if (tr.load != null && tr.load !== '') meta.push(['載せたおもり', `${tr.load} g`]);
   let mx = 64; for (const [k, v] of meta) { g.font = F(21); g.fillStyle = '#333'; g.fillText(k, mx, 170); mx += g.measureText(k).width + 6; g.font = F(24, 700); g.fillStyle = '#111'; g.fillText(v, mx, 170); mx += g.measureText(v).width + 30; }
-  g.font = F(21, 700); g.fillText('F–x グラフ', 64, 214); g.fillText('v–t グラフ', 816, 214);
+  g.font = F(21, 700); g.fillText('F–x グラフ', 64, 214); g.fillText('v–t グラフ' + (broken(tr) ? '　※ データが途中で抜けている' : ''), 816, 214);
   const afx = axes(BASE.fx, tr.X, forceForAxis(tr)), avt = axes(BASE.vt, tr.T, tr.V), vc = vChoice(tr);
   // 画面と同じ形：始めは 0 に固定。F–x は終わりを実線 1 本、v–t は範囲の時間の終わりを点線 1 本
   drawChart(g, { x: 40, y: 222, w: 740, h: 640 }, tr.X, tr.F, { ...PRINT, ...afx, scale: 1.55, color: '#111', lw: 3, sel: tr.sel, endOnly: true, endSolid: true, band: 'rgba(0,0,0,.035)', selFill: 'rgba(0,0,0,.20)' });
@@ -1122,7 +1155,7 @@ function pickedRuns() {
     .filter(r => (r.i === cur || printNo === 2 || printNo === 4) && r.t.pick != null && r.max != null && r.t.V[r.t.pick].toFixed(2) !== r.max.toFixed(2));
 }
 $('btnSave').onclick = () => {
-  if (printNo === 1 && !window.LAB) { const t = trial(); if (t.load == null || t.load === '') { if (S.load === '') { toast('カートに載せたおもりの質量を入力してください（載せていないときは 0）。'); $('inLoad').focus(); return; } t.load = S.load; save(); } }
+  if ([1, 3, 4].includes(printNo) && !window.LAB) { const t = trial(); if (t.load == null || t.load === '') { if (S.load === '') { toast('カートに載せたおもりの質量を入力してください（載せていないときは 0）。'); $(printNo === 3 ? 'inLoad3' : 'inLoad').focus(); return; } t.load = S.load; save(); } }
   const rs = pickedRuns(); if (!rs.length) return showImage();
   popup('速さの確認', '最大ではない速さが選ばれています。\n' + rs.map(r => `${r.no} 回目：${r.t.V[r.t.pick].toFixed(2)} m/s（最大 ${r.max.toFixed(2)} m/s）`).join('\n'),
     () => { rs.forEach(r => { r.t.pick = null; }); save(); redraw(); showImage(); }, { ok: '最大に戻して保存する', alt: ['このまま保存する', showImage] });
@@ -1189,5 +1222,5 @@ $('cvV2').addEventListener('pointerup', e => {
 });
 $('r2Unpick').onclick = () => { const tr = trial(); if (tr) { tr.pick = null; save(); redraw2(); } };
 /* No.4：すべった距離 s（メジャーで測った値、m）を回ごとに入力 */
-if ($('inLoad')) $('inLoad').addEventListener('input', e => { const v = normG(e.target.value); e.target.value = v; S.load = v; $('inLoad0').value = v; const t = trial(); if (t) t.load = v; save(); });
+for (const id of ['inLoad', 'inLoad3']) if ($(id)) $(id).addEventListener('input', e => { const v = normG(e.target.value); e.target.value = v; S.load = v; $('inLoad0').value = v; const t = trial(); if (t) t.load = v; save(); });
 $('inS').addEventListener('input', e => { const v = normNum(e.target.value); e.target.value = v; const t = trial(); if (t) { t.s = v === '' ? null : v; save(); } });

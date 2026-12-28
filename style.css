@@ -226,7 +226,8 @@ body[data-p="3"] .honly{display:none} /* No.3 は高さの入力なし */
 }
 .hrow input:placeholder-shown{border-color:#f0c7c7;background:#fffafa} .hrow input::placeholder{color:#c98a8a;font-size:15px}
 /* No.4：すべった距離 s の入力（メジャーで測った値） */
-.p4only,.p1only,#loadPanel{display:none!important} body[data-p="1"] .p1only{display:block!important} body[data-direct="1"] #loadPanel{display:block!important}
+.p4only,.p14only,.p3only,#loadPanel{display:none!important} body[data-p="1"] .p14only,body[data-p="4"] .p14only{display:block!important} body[data-p="3"] .p3only{display:flex!important}
+body[data-direct="1"] #loadPanel,body[data-direct="3"] #loadPanel,body[data-direct="4"] #loadPanel{display:block!important}
 .gfield{display:flex;align-items:center;gap:10px} .gfield input{flex:1;min-width:0}
 .card{position:relative} .zoomback{position:absolute;top:8px;right:12px;min-height:38px;font-size:14px;background:#fff;z-index:2} .zoomback[hidden]{display:none}
 body[data-p="4"] .p4only{display:block!important}

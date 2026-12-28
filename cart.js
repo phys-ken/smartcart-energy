@@ -8,7 +8,10 @@
  *   命令      0x01 周期設定(µs) / 0x06 連続送信開始(ms/チャンネル) / 0x07 停止
  * 台車は命令に返事を返さない（命令は効く）ので、返事は待たない。
  * 接続している間はずっと連続送信を続ける（接続の確認・キャリブレーション・測定が同じデータで動く）。
- * データが 1.5 秒来なければ、開始の命令を送り直す。
+ * 確認信号：台車は、受け取ったという返事（確認信号）が来ないと送るのをやめる。4 パケットごとに返す。
+ * データが途切れたら（力と位置を別々に見る）、まず確認信号を送り直し、それでも来なければ約 1 秒で開始の命令を送り直す。
+ *   送り直すと、止まっていた間に動いた分は、次の位置データ 1 個にまとまって届く（距離は合うが、速さはわからない）。
+ * パケットの番号（0〜31）がとんだら、その分のデータは抜けている。onLoss(ch, 個数) で知らせる。
  *
  * window.CART
  *   supported        Web Bluetooth が使えるか
@@ -16,7 +19,11 @@
  *   disconnect()
  *   onSample         (ch, value) を受け取る関数を入れる。ch = 'F'（N、台車の向きのまま）/ 'x'（m、つないでからの合計）
  *   onLost           切れたときに呼ぶ関数
- *   onStart          連続送信の開始の命令を（送り直しも含めて）送るときに呼ぶ関数
+ *   onStart(auto)    連続送信の開始の命令を送るときに呼ぶ関数（auto＝途切れたための送り直し）
+ *   onLoss(ch, n)    パケットが抜けたときに呼ぶ関数（n＝抜けたデータの数）
+ *   restart()        連続送信を始め直す（測定の直前に呼ぶ）
+ *   fresh()          力と位置の両方が今も届いているか
+ *   stat             通信の調子（送り直しの回数・抜けたパケット・確認信号の失敗・いちばん長い途切れ ms・1 パケットのデータ数）
  *   F, x             いまの値
  *   avgF(ms)         直近 ms ミリ秒の力の平均（キャリブレーション用）
  *   lastAt           最後にデータが来た時刻（performance.now）
@@ -35,7 +42,9 @@
   let device = null, chars = {}, hz = 50, ch = {}, watchdog = null, lastStart = 0, opChain = Promise.resolve();
   let settleX = 0;                                    // つないだ直後 0.5 秒の位置は足さない（それまでにたまっていた分が一度に届くことがある）
   const hist = [];                                    // [時刻, 力]（直近 2 秒）
-  const gattOp = fn => { const p = opChain.then(fn, fn); opChain = p.catch(() => {}); return p; };
+  // 1 つの書き込みが返ってこなくても、後の確認信号がつまらないように、0.5 秒で見切る
+  const limit = fn => () => Promise.race([Promise.resolve().then(fn), new Promise((_, ng) => setTimeout(() => ng(new Error('timeout')), 500))]);
+  const gattOp = fn0 => { const fn = limit(fn0), p = opChain.then(fn, fn); opChain = p.catch(() => {}); return p; };
   function write(s, c, bytes, noResp = false) {
     const k = chars[s] && chars[s][c]; if (!k) return Promise.resolve();
     const d = new Uint8Array(bytes), p = k.properties;
@@ -44,7 +53,7 @@
 
   const C = window.CART = {
     supported: 'bluetooth' in navigator,
-    onSample: null, onLost: null, onStart: null, F: 0, x: 0, lastAt: 0, connected: false,
+    onSample: null, onLost: null, onStart: null, onLoss: null, stat: null, F: 0, x: 0, lastAt: 0, connected: false,
     avgF(ms) {
       const t1 = performance.now() - ms; let s = 0, n = 0;
       for (const [t, f] of hist) if (t >= t1) { s += f; n++; }
@@ -69,8 +78,16 @@
         }
       }
       C.connected = true; C.x = 0; C.F = 0; C.lastAt = performance.now(); hist.length = 0; settleX = performance.now() + 500;
-      await start();
-      watchdog = setInterval(() => { if (C.connected && performance.now() - Math.max(C.lastAt, lastStart) > 1500) start(); }, 500);
+      C.stat = { re: 0, lost: 0, ackErr: 0, gap: 0, spp: 0 };
+      await start(false);
+      watchdog = setInterval(() => {
+        if (!C.connected) return; const now = performance.now();
+        for (const s of [1, 3]) {
+          const st = ch[s], q = now - Math.max(st.last, lastStart); if (q <= tooLong(st)) continue;
+          if (q > 1000) { C.stat.re++; start(true); return; }
+          if (st.seq != null && now - st.nudge > 250) { st.nudge = now; ack(s); }
+        }
+      }, 100);
       return device.name;
     },
     async disconnect() {
@@ -79,14 +96,19 @@
       try { device && device.gatt.connected && device.gatt.disconnect(); } catch (e) {}
     },
   };
+  const tooLong = st => Math.max(450, 3 * st.every);      // これより長く来なければ途切れたとみなす（ふだんの間隔の 3 倍）
+  const ack = s => write(s, 5, [0, 0, 0, 0, ch[s].seq], true).catch(() => { C.stat && C.stat.ackErr++; });
+  C.fresh = () => C.connected && [1, 3].every(s => ch[s] && ch[s].got > 0 && performance.now() - ch[s].last < tooLong(ch[s]));
+  C.restart = () => start(false);
   function lost() {
     const was = C.connected; C.connected = false; clearInterval(watchdog); watchdog = null;
     if (was && C.onLost) C.onLost();
   }
-  async function start() {
-    C.onStart && C.onStart();
+  async function start(auto) {
+    C.onStart && C.onStart(auto);
     lastStart = performance.now();                    // 送り直しの間をあける（lastAt はデータが届いた時刻のまま。測定画面の「届いていません」に使う）
-    ch = { 1: { buf: [], seq: null, since: 0 }, 3: { buf: [], seq: null, since: 0 } };
+    const old = ch, one = s => ({ buf: [], seq: null, since: 0, last: lastStart, got: 0, nudge: 0, every: (old[s] && old[s].every) || 60 });
+    ch = { 1: one(1), 3: one(3) };
     const us = Math.round(1e6 / hz), ms = Math.round(1000 / hz);
     try {
       for (const s of [1, 3]) await write(s, 2, [0x01, ...le32(us), 0, 0]);
@@ -98,7 +120,14 @@
     const d = new Uint8Array(dv.buffer.slice(dv.byteOffset, dv.byteOffset + dv.byteLength));
     if (!d.length || d[0] >= 0x20 || !ch[s]) return;
     const st = ch[s], now = performance.now();
-    C.lastAt = now; st.seq = d[0];
+    if (st.seq === d[0]) return;                      // 同じパケットがもう一度届いた
+    if (st.seq != null) {
+      const miss = (d[0] - st.seq - 1) & 31, k = (d.length - 1) >> 1;
+      if (miss && C.stat) { C.stat.lost += miss; C.onLoss && C.onLoss(s === 1 ? 'F' : 'x', miss * k); }
+      if (now - st.last < 1000) st.every += 0.1 * (now - st.last - st.every);
+    }
+    if (C.stat) { if (st.got) C.stat.gap = Math.max(C.stat.gap, Math.round(now - st.last)); C.stat.spp = (d.length - 1) >> 1; }
+    C.lastAt = st.last = now; st.got++; st.seq = d[0];
     for (let i = 1; i < d.length; i++) st.buf.push(d[i]);
     while (st.buf.length >= 2) {
       const [a, b] = st.buf.splice(0, 2), u = a | (b << 8);
@@ -111,6 +140,6 @@
         C.onSample && C.onSample('x', C.x);
       }
     }
-    if (++st.since >= 8) { st.since = 0; write(s, 5, [0, 0, 0, 0, st.seq], true).catch(() => {}); }   // 確認信号（8 パケットごと）
+    if (++st.since >= 4) { st.since = 0; ack(s); }   // 確認信号
   }
 })();
