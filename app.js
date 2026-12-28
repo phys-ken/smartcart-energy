@@ -390,7 +390,7 @@ function startRecReal(no) {
   };
   CART.onLoss = (ch, n) => { if (realRec === R) for (let i = 0; i < Math.min(n, 100); i++) (ch === 'F' ? R.fq : R.xq).push(null); };
   // 送り直しのときは、力と位置の組をそろえ直す。途切れた時刻を覚えておき、次のデータが来たときに抜けた時間を数える
-  CART.onStart = auto => { R.fq.length = R.xq.length = 0; if (auto) { if (R.brk == null) R.brk = CART.lastAt; } };
+  CART.onStart = auto => { R.fq.length = R.xq.length = 0; if ((auto || R.wait) && R.brk == null) R.brk = CART.lastAt; };
   CART.restart();   // 測定の直前に送信を始め直す（長くつないだままの送信は途切れやすい）
   recording = setInterval(() => {
     redraw(); updateTool();
@@ -405,7 +405,7 @@ function gotPair(R, f, x) {
     const sec = (performance.now() - R.brk) / 1000, jump = R.px == null ? 0 : Math.abs(x - R.px); R.brk = null;
     if (R.wait) {
       R.raw = []; R.px = x;
-      if (jump > 0.05) { stopRec(); popup('もう一度測ってください', '手を放したところのデータが、カートから届きませんでした。\nカートを元の位置に戻して、もう一度測定してください。', () => {}); return; }
+      if (jump > 0.02) { stopRec(); popup('もう一度測ってください', '手を放したところのデータが、カートから届きませんでした。\nカートを元の位置に戻して、もう一度測定してください。', () => {}); return; }
     } else { R.off += sec; R.tr.gap = +((R.tr.gap || 0) + sec).toFixed(2); }
   }
   R.px = x;
@@ -414,13 +414,13 @@ function gotPair(R, f, x) {
     const n = w.length, v = i => Math.abs(w[i][1] - w[i - 1][1]) * RATE;
     if (n < 3 || v(n - 1) < V_GO || v(n - 2) < V_GO) return;
     let i0 = n - 2; while (i0 > 1 && v(i0) > V_REST) i0--;        // 動き始め
-    resetReal(R); R.x0 = w[i0][1]; R.wait = false; R.raw = [];
+    resetReal(R); R.x0 = w[i0][1]; R.wait = false; R.raw = []; CART.busy = true;
     for (const [a, b] of w.slice(Math.max(0, i0 - Math.round(T_PRE * RATE)))) addPair(R, a, b - R.x0);
     updateTool(); return;
   }
   addPair(R, f, x - R.x0);
   const X = R.tr.X, n = X.length, m = Math.round(0.5 * RATE);       // 少し動いただけで 0.5 秒止まっていたら、待つところへ戻る
-  if (n > T_PRE * RATE + m + 5 && Math.abs(X[n - 1]) < X_MIN && Math.abs(X[n - 1] - X[n - 1 - m]) < 0.003) { resetReal(R); R.wait = true; R.raw = []; updateTool(); }
+  if (n > T_PRE * RATE + m + 5 && Math.abs(X[n - 1]) < X_MIN && Math.abs(X[n - 1] - X[n - 1 - m]) < 0.003) { resetReal(R); R.wait = true; R.raw = []; CART.busy = false; updateTool(); }
 }
 const waiting = () => recording === 'demo-wait' || !!(realRec && realRec.wait);
 function addPair(R, f, x) {
@@ -438,7 +438,7 @@ function finishRecReal() {
   const R = realRec, tr = R.tr, k = R.k, n = tr.X.length; realRec = null;
   if (R.brk != null) tr.gap = +((tr.gap || 0) + (performance.now() - R.brk) / 1000).toFixed(2);   // 途切れたまま止めた
   if (R.hole) tr.gap = +((tr.gap || 0) + R.hole / RATE).toFixed(2);
-  const s = CART.stat; if (s) tr.cm = [s.re, s.lost, s.ackErr, s.gap, s.spp].join('/');   // 通信の調子（QR に入れて、あとで調べる）
+  const s = CART.stat; CART.busy = false; if (s) tr.cm = [s.re, s.lost, s.ackErr, s.gap, s.spp, ...s.life.map(v => v.toFixed(0)), s.renew ? 'R' : ''].join('/');   // 通信の調子（QR に入れて、あとで調べる）
   tr.V = tr.X.map((_, i) => { const a = Math.max(0, i - k), b = Math.min(n - 1, i + k); return b > a ? (tr.X[b] - tr.X[a]) / (tr.T[b] - tr.T[a]) : 0; });
 }
 // 移動距離：v–t グラフの面積（記録全体）
@@ -544,6 +544,7 @@ function updateTool() {
   $('btnSave').disabled = !ready;
   $('btnBack').disabled = !!recording;
 }
+const f2z = v => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);   // −0.00 と出さない
 const trial = () => (S.trials[printNo] || [])[cur];
 function renderTrials() {
   const list = S.trials[printNo] || [];
@@ -776,7 +777,7 @@ function redraw() {
   mapVT = drawChart(b.g, { x: 0, y: 0, w: b.w, h: b.h }, tr.T, tr.V, { ...SCREEN, ...avt, color: COLORS.v, sel: tr.sel, endOnly: true, band: 'rgba(22,25,29,.06)', mark: vc ? vc.i : null, markLabel: vc ? `${vc.how === 'max' ? '最大 ' : ''}${tr.V[vc.i].toFixed(2)} m/s` : '' });
   // 読み取り
   const W = areaOf(tr);
-  $('rR').textContent = W != null ? `x ＝ ${tr.X[tr.sel[0]].toFixed(2)} 〜 ${tr.X[tr.sel[1]].toFixed(2)} m` : '—';
+  $('rR').textContent = W != null ? `x ＝ ${f2z(tr.X[tr.sel[0]])} 〜 ${f2z(tr.X[tr.sel[1]])} m` : '—';
   $('rW').textContent = W == null ? '—' : W.toFixed(3);   // プリントの表と同じ桁（0.684 J）。2 桁だと W と K の差（数 %）が丸めで隠れる
   $('rv').textContent = vc ? tr.V[vc.i].toFixed(2) : '—';
   $('rvLab').textContent = vc && vc.how === 'pick' ? `v（v–t の t ＝ ${tr.T[vc.i].toFixed(2)} s）` : 'v 最大（v–t）';
@@ -1093,7 +1094,7 @@ async function makeImage4() {
   let cx = tx; head.forEach((h, j) => { g.fillStyle = '#eee'; g.fillRect(cx, ty, cw[j], rh); g.strokeRect(cx, ty, cw[j], rh); g.fillStyle = '#111'; g.font = F(19, 700); g.textAlign = 'center'; g.fillText(h, cx + cw[j] / 2, ty + rh / 2 + 7); cx += cw[j]; });
   list.forEach((t, i) => {
     const ok = spanOk(t), vc = vChoice(t), y = ty + rh * (i + 1);
-    const row = [noOf(t, i), ok ? `${t.X[t.sel[0]].toFixed(2)} 〜 ${t.X[t.sel[1]].toFixed(2)}` : '—', ok ? areaOf(t).toFixed(3) : '—',
+    const row = [noOf(t, i), ok ? `${f2z(t.X[t.sel[0]])} 〜 ${t.X[t.sel[1]].toFixed(2)}` : '—', ok ? areaOf(t).toFixed(3) : '—',
       vc ? t.V[vc.i].toFixed(2) + (vc.how === 'pick' ? ' *' : '') : '—', t.s != null ? t.s : '—', t.load != null && t.load !== '' ? t.load : '—'];
     let x = tx;
     row.forEach((v, j) => { if (i === cur) { g.fillStyle = '#f2f2f2'; g.fillRect(x, y, cw[j], rh); } g.strokeRect(x, y, cw[j], rh); g.fillStyle = '#111'; g.font = F(21, i === cur ? 700 : 400); g.fillText(String(v), x + cw[j] / 2, y + rh / 2 + 7); x += cw[j]; });
@@ -1130,7 +1131,7 @@ async function makeImage() {
   drawChart(g, { x: 40, y: 222, w: 740, h: 640 }, tr.X, tr.F, { ...PRINT, ...afx, scale: 1.55, color: '#111', lw: 3, sel: tr.sel, endOnly: true, endSolid: true, band: 'rgba(0,0,0,.035)', selFill: 'rgba(0,0,0,.20)' });
   drawChart(g, { x: 792, y: 222, w: 740, h: 640 }, tr.T, tr.V, { ...PRINT, ...avt, scale: 1.55, color: '#111', lw: 3, sel: tr.sel, endOnly: true, band: 'rgba(0,0,0,.05)', mark: vc.i, markLabel: `${vc.how === 'max' ? '最大 ' : ''}${tr.V[vc.i].toFixed(2)} m/s` });
   // 表
-  const cols = [['範囲', `x ＝ ${tr.X[tr.sel[0]].toFixed(2)} 〜 ${tr.X[tr.sel[1]].toFixed(2)} m`], ['面積（F–x）', `${areaOf(tr).toFixed(3)} N·m`], [vc.how === 'max' ? 'v 最大（v–t）' : `v（v–t の t ＝ ${tr.T[vc.i].toFixed(2)} s）`, `${tr.V[vc.i].toFixed(2)} m/s`]]; // 画面の読み取り欄と同じ言葉
+  const cols = [['範囲', `x ＝ ${f2z(tr.X[tr.sel[0]])} 〜 ${tr.X[tr.sel[1]].toFixed(2)} m`], ['面積（F–x）', `${areaOf(tr).toFixed(3)} N·m`], [vc.how === 'max' ? 'v 最大（v–t）' : `v（v–t の t ＝ ${tr.T[vc.i].toFixed(2)} s）`, `${tr.V[vc.i].toFixed(2)} m/s`]]; // 画面の読み取り欄と同じ言葉
   // 表を描く（見出しの行と値の行）
   const table = (rows, ty, cw) => {
     let cx = 64; g.strokeStyle = '#222'; g.lineWidth = 1.5;

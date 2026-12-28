@@ -8,7 +8,9 @@
  *   命令      0x01 周期設定(µs) / 0x06 連続送信開始(ms/チャンネル) / 0x07 停止
  * 台車は命令に返事を返さない（命令は効く）ので、返事は待たない。
  * 接続している間はずっと連続送信を続ける（接続の確認・キャリブレーション・測定が同じデータで動く）。
- * 確認信号：台車は、受け取ったという返事（確認信号）が来ないと送るのをやめる。4 パケットごとに返す。
+ * 確認信号：台車は、受け取ったという返事（確認信号）が来ないと、約 6 秒で送るのをやめるらしい（2026-12-28 の予備実験）。4 パケットごとに返す。
+ *   形は 2 通りを用意する。0＝番号 1 バイト（PASCO の pasco_python と同じ）、1＝5 バイト（はじめに使っていた形。効いていなかったらしい）。
+ *   途切れたら、もう一方の形に替える。両方で途切れたら、測っていない間は 2.5 秒ごとに送信を始め直して、止まる前に更新する（renew）。
  * データが途切れたら（力と位置を別々に見る）、まず確認信号を送り直し、それでも来なければ約 1 秒で開始の命令を送り直す。
  *   送り直すと、止まっていた間に動いた分は、次の位置データ 1 個にまとまって届く（距離は合うが、速さはわからない）。
  * パケットの番号（0〜31）がとんだら、その分のデータは抜けている。onLoss(ch, 個数) で知らせる。
@@ -78,13 +80,19 @@
         }
       }
       C.connected = true; C.x = 0; C.F = 0; C.lastAt = performance.now(); hist.length = 0; settleX = performance.now() + 500;
-      C.stat = { re: 0, lost: 0, ackErr: 0, gap: 0, spp: 0 };
+      C.stat = { re: 0, lost: 0, ackErr: 0, gap: 0, spp: 0, life: [0, 0], bad: [false, false], renew: false }; C.busy = false;
       await start(false);
       watchdog = setInterval(() => {
-        if (!C.connected) return; const now = performance.now();
+        if (!C.connected) return; const now = performance.now(), S = C.stat;
+        if (C.lastAt > lastStart) S.life[mode] = Math.max(S.life[mode], (C.lastAt - lastStart) / 1000);   // 続けて届いた時間のいちばん長いもの
+        if (S.renew && !C.busy && now - lastStart > 2500) return void start(false);
         for (const s of [1, 3]) {
           const st = ch[s], q = now - Math.max(st.last, lastStart); if (q <= tooLong(st)) continue;
-          if (q > 1000) { C.stat.re++; start(true); return; }
+          if (q > 1000) {
+            S.re++;
+            if (C.lastAt - lastStart > 2000) { S.bad[mode] = true; if (!S.bad[1 - mode]) mode = 1 - mode; else S.renew = true; }   // 2 秒以上届いてから止まった＝確認信号が効いていない
+            start(true); return;
+          }
           if (st.seq != null && now - st.nudge > 250) { st.nudge = now; ack(s); }
         }
       }, 100);
@@ -97,7 +105,8 @@
     },
   };
   const tooLong = st => Math.max(450, 3 * st.every);      // これより長く来なければ途切れたとみなす（ふだんの間隔の 3 倍）
-  const ack = s => write(s, 5, [0, 0, 0, 0, ch[s].seq], true).catch(() => { C.stat && C.stat.ackErr++; });
+  let mode = 0;
+  const ack = s => write(s, 5, mode ? [0, 0, 0, 0, ch[s].seq] : [ch[s].seq], true).catch(() => { C.stat && C.stat.ackErr++; });
   C.fresh = () => C.connected && [1, 3].every(s => ch[s] && ch[s].got > 0 && performance.now() - ch[s].last < tooLong(ch[s]));
   C.restart = () => start(false);
   function lost() {
