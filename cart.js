@@ -16,6 +16,7 @@
  *   disconnect()
  *   onSample         (ch, value) を受け取る関数を入れる。ch = 'F'（N、台車の向きのまま）/ 'x'（m、つないでからの合計）
  *   onLost           切れたときに呼ぶ関数
+ *   onStart          連続送信の開始の命令を（送り直しも含めて）送るときに呼ぶ関数
  *   F, x             いまの値
  *   avgF(ms)         直近 ms ミリ秒の力の平均（キャリブレーション用）
  *   lastAt           最後にデータが来た時刻（performance.now）
@@ -32,6 +33,7 @@
   const CH = { 1: { name: 'F', size: 2 }, 3: { name: 'x', size: 2 } };
 
   let device = null, chars = {}, hz = 50, ch = {}, watchdog = null, lastStart = 0, opChain = Promise.resolve();
+  let settleX = 0;                                    // つないだ直後 0.5 秒の位置は足さない（それまでにたまっていた分が一度に届くことがある）
   const hist = [];                                    // [時刻, 力]（直近 2 秒）
   const gattOp = fn => { const p = opChain.then(fn, fn); opChain = p.catch(() => {}); return p; };
   function write(s, c, bytes, noResp = false) {
@@ -42,7 +44,7 @@
 
   const C = window.CART = {
     supported: 'bluetooth' in navigator,
-    onSample: null, onLost: null, F: 0, x: 0, lastAt: 0, connected: false,
+    onSample: null, onLost: null, onStart: null, F: 0, x: 0, lastAt: 0, connected: false,
     avgF(ms) {
       const t1 = performance.now() - ms; let s = 0, n = 0;
       for (const [t, f] of hist) if (t >= t1) { s += f; n++; }
@@ -66,7 +68,7 @@
           if (s && c === 4) { k.addEventListener('characteristicvaluechanged', e => onData(s, e.target.value)); await k.startNotifications(); }
         }
       }
-      C.connected = true; C.x = 0; C.F = 0; C.lastAt = performance.now(); hist.length = 0;
+      C.connected = true; C.x = 0; C.F = 0; C.lastAt = performance.now(); hist.length = 0; settleX = performance.now() + 500;
       await start();
       watchdog = setInterval(() => { if (C.connected && performance.now() - Math.max(C.lastAt, lastStart) > 1500) start(); }, 500);
       return device.name;
@@ -82,6 +84,7 @@
     if (was && C.onLost) C.onLost();
   }
   async function start() {
+    C.onStart && C.onStart();
     lastStart = performance.now();                    // 送り直しの間をあける（lastAt はデータが届いた時刻のまま。測定画面の「届いていません」に使う）
     ch = { 1: { buf: [], seq: null, since: 0 }, 3: { buf: [], seq: null, since: 0 } };
     const us = Math.round(1e6 / hz), ms = Math.round(1000 / hz);
@@ -104,7 +107,7 @@
         while (hist.length && hist[0][0] < now - 2000) hist.shift();
         C.onSample && C.onSample('F', C.F);
       } else {
-        C.x += (u >= 0x8000 ? u - 0x10000 : u) * POS_PER_COUNT;
+        if (now > settleX) C.x += (u >= 0x8000 ? u - 0x10000 : u) * POS_PER_COUNT;
         C.onSample && C.onSample('x', C.x);
       }
     }
