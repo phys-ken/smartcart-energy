@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>エネルギー実験 測定</title>
-<link rel="stylesheet" href="style.css?v=1229a">
+<link rel="stylesheet" href="style.css?v=1231a">
 </head>
 <body>
 <div id="banner" hidden>見本データ（実際の測定ではありません）　<button id="btnReset" class="linkbtn">記録と案内を初めの状態に戻す</button></div>
@@ -135,6 +135,20 @@
       </div>
     </div>
   </main>
+  <!-- No.4：共通実験（F と f を求める材料を読む。kyotsu4.js）と、自分の回（上の画面）を切り替える -->
+  <div class="tabs4" id="tabs4" role="tablist"><button role="tab" data-t="k">共通実験</button><button role="tab" data-t="o">自分の回</button></div>
+  <main class="meas4k" id="m4k">
+    <div class="card">
+      <h5><span class="key" style="background:var(--F)"></span>F–x</h5>
+      <canvas id="cvK1" class="plot"></canvas>
+      <div class="kread"><span><small>横線</small><b class="valF" id="k4F">—</b>N</span></div>
+    </div>
+    <div class="card">
+      <h5><span class="key" style="background:var(--v)"></span>v–t</h5>
+      <canvas id="cvK2" class="plot"></canvas>
+      <div class="kread" id="k4read"><span><small>点 A</small><b class="valV" id="k4At">—</b>s<b class="valV" id="k4Av">—</b>m/s</span><span><small>点 B</small><b class="valV" id="k4Bt">—</b>s<b class="valV" id="k4Bv">—</b>m/s</span></div>
+    </div>
+  </main>
   <div class="tool">
     <!-- 1. 記録（ボタンの中に名前と経過時間） -->
     <button class="recbtn" id="btnRec"><span class="recdot"></span><span class="rectxt"><b id="recTitle">測定開始</b><small id="recStatus"></small></span></button>
@@ -209,8 +223,9 @@
 <script src="cart.js?v=1228d"></script>
 <script src="temp.js"></script>
 <script src="heatcalc.js"></script>
-<script src="app.js?v=1229a"></script>
-<script src="ask.js?v=1228f"></script>
+<script src="app.js?v=1231a"></script>
+<script src="kyotsu4.js?v=1231a"></script>
+<script src="ask.js?v=1231a"></script>
 <script src="heat5.js"></script>
 </body>
 </html>

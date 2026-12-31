@@ -32,6 +32,9 @@ const learned = op => ((S.seen.ops || {})[op] || 0) >= 2;
 const bump = op => { S.seen.ops = S.seen.ops || {}; S.seen.ops[op] = (S.seen.ops[op] || 0) + 1; save(); };
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 let printNo = 1, cur = -1, connected = false, recording = null;
+// No.4 は「共通実験」（S.tab4 が 'k'）と「自分の回」に分ける。共通実験の記録は S.trials.k4 に入れる（画像・QR には使わない）
+const kyotsu = () => printNo === 4 && S.tab4 === 'k' && !window.LAB && !!document.getElementById('m4k');
+const tk = () => kyotsu() ? 'k4' : printNo;   // 記録の入れ物の名前
 
 /* ---------------- 入力のそろえ方 ---------------- */
 const toHalf = s => s.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　/g, ' ');
@@ -95,7 +98,9 @@ function openPrint(no) {
   printNo = no; const p = PRINTS[no - 1];
   document.body.dataset.p = no; // プリントごとの画面の切り替え（CSS）
   $('mSeries').textContent = `物理基礎　エネルギー　No.${no}`; $('mTitle').textContent = p.title;
-  const list = S.trials[no] || [];
+  if (no === 4 && !S.tab4) S.tab4 = (S.trials[4] || []).length ? 'o' : 'k';
+  document.body.classList.toggle('k4', kyotsu());
+  const list = S.trials[tk()] || [];
   cur = list.length ? list.length - 1 : -1; resetZoom();
   document.body.dataset.v = 'meas'; refreshConnect(); renderTrials(); redraw();
 }
@@ -333,7 +338,7 @@ $('btnRec').onclick = () => {
 };
 function startRec() {
   resetZoom();
-  const nextNo = ((S.seq && S.seq[printNo]) || 0) + 1;
+  const nextNo = ((S.seq && S.seq[tk()]) || 0) + 1;
   // 半オンライン実験（lab.js があるとき）：実験台のカートから、その場で測定値を受け取る
   if (window.LAB) {
     S.seq = S.seq || {}; S.seq[printNo] = nextNo;
@@ -345,12 +350,12 @@ function startRec() {
     return;
   }
   if (REAL()) return startRecReal(nextNo);
-  // 見本：No.4 は奇数回を h₁＝0.30 m（f を求める回）、偶数回を h₂＝0.35 m（予測を確かめる回）にする
-  const full = trimHold(printNo === 2 ? simulateSlope(nextNo) : printNo === 4 ? simulateFriction(nextNo % 2 ? 0.30 : 0.35) : simulatePull());
+  // 見本：No.4 は、共通実験を 0.30 m、自分の回を 0.35 m にする
+  const full = trimHold(printNo === 2 ? simulateSlope(nextNo) : printNo === 4 ? simulateFriction(kyotsu() ? 0.30 : 0.35) : simulatePull());
   // 測定の番号は削除してもつけ直さない（画像・QR の「何回目」とずらさない）
-  S.seq = S.seq || {}; const no = (S.seq[printNo] || 0) + 1; S.seq[printNo] = no;
+  S.seq = S.seq || {}; const no = (S.seq[tk()] || 0) + 1; S.seq[tk()] = no;
   const tr = { ...loadNow(), no, at: new Date().toISOString(), rate: RATE, T: [], X: [], F: [], V: [], sel: null, pick: null };
-  (S.trials[printNo] = S.trials[printNo] || []).push(tr); cur = S.trials[printNo].length - 1;
+  (S.trials[tk()] = S.trials[tk()] || []).push(tr); cur = S.trials[tk()].length - 1;
   let i = 0; recording = 'demo-wait';
   demoWait = setTimeout(() => { recording = setInterval(() => {
     for (let k = 0; k < 2 && i < full.T.length; k++, i++) { tr.T.push(full.T[i]); tr.X.push(full.X[i]); tr.F.push(full.F[i]); tr.V.push(full.V[i]); }
@@ -375,9 +380,9 @@ function trimHold(d) { // 見本も本物と同じく、動き始めの 0.3 秒�
 const REC_MAX = 30, V_GO = 0.2, V_REST = 0.02, T_PRE = 0.3, X_MIN = 0.10;
 let realRec = null;   // 本物のカートの記録中の状態（rr は角の丸い四角を描く関数の名前なので使わない）
 function startRecReal(no) {
-  S.seq = S.seq || {}; S.seq[printNo] = no;
+  S.seq = S.seq || {}; S.seq[tk()] = no;
   const tr = { ...loadNow(), no, at: new Date().toISOString(), rate: RATE, T: [], X: [], F: [], V: [], sel: null, pick: null };
-  (S.trials[printNo] = S.trials[printNo] || []).push(tr); cur = S.trials[printNo].length - 1;
+  (S.trials[tk()] = S.trials[tk()] || []).push(tr); cur = S.trials[tk()].length - 1;
   const R = realRec = { tr, fq: [], xq: [], k: Math.max(1, Math.round(0.02 * RATE)) };
   resetReal(R); R.wait = true; R.raw = []; R.brk = R.px = R.lf = R.lx = null;
   CART.onSample = (ch, v) => {
@@ -472,7 +477,7 @@ function stopRec() {
   // カートが動き出す前に止めたとき：この回はなかったことにする（番号も戻す）
   if (waiting()) {
     clearInterval(recording); clearTimeout(demoWait); if (realRec) { CART.onSample = null; CART.onStart = null; CART.onLoss = null; realRec = null; }
-    recording = null; S.trials[printNo].pop(); S.seq[printNo]--; cur = S.trials[printNo].length - 1;
+    recording = null; S.trials[tk()].pop(); S.seq[tk()]--; cur = S.trials[tk()].length - 1;
     $('btnRec').classList.remove('on'); save(); renderTrials(); updateTool(); redraw(); return;
   }
   if (realRec) finishRecReal();
@@ -482,13 +487,15 @@ function stopRec() {
   const t = trial(); if (t && !t.sel && t.X.length > 2) { t.sel = [0, 1]; t.decided = false; }
   if (t) for (const k of ['X', 'F', 'V']) t[k] = t[k].map(v => +v.toFixed(4)); // 保存するデータは小数 4 桁に丸める（1 回約 4 KB）
   save(); renderTrials(); updateTool(); redraw();
-  const n = (S.trials[printNo] || []).length;
+  const n = (S.trials[tk()] || []).length;
   if (t && usesForce() && !window.LAB && t.T.length && !broken(t) && Math.max(...t.F) < 0.2) {   // 力が 0 のまま：糸が外れている、力のデータが合っていない
     const i = cur; popup('力が測れていません', '力がずっと 0 のままでした。\n糸がカートのフックに付いているかを確認して、もう一度測定してください。',
-      () => { S.trials[printNo].splice(i, 1); cur = S.trials[printNo].length - 1; save(); renderTrials(); updateTool(); redraw(); }, { ok: 'この回を削除する', alt: ['残しておく', () => {}] });
+      () => { S.trials[tk()].splice(i, 1); cur = S.trials[tk()].length - 1; save(); renderTrials(); updateTool(); redraw(); }, { ok: 'この回を削除する', alt: ['残しておく', () => {}] });
   } else if (t && broken(t)) {
     const i = cur; popup('データが抜けています', `カートからのデータが、測定の途中で${t.gap ? `約 ${t.gap.toFixed(1)} 秒` : ''}届きませんでした。\nこの回の速さや面積は正しくありません。もう一度測定してください。`,
-      () => { S.trials[printNo].splice(i, 1); cur = S.trials[printNo].length - 1; save(); renderTrials(); updateTool(); redraw(); }, { ok: 'この回を削除する', alt: ['残しておく', () => {}] });
+      () => { S.trials[tk()].splice(i, 1); cur = S.trials[tk()].length - 1; save(); renderTrials(); updateTool(); redraw(); }, { ok: 'この回を削除する', alt: ['残しておく', () => {}] });
+  } else if (kyotsu()) {
+    if (!S.seen.coachK4) coach($('k4read'), '値の読み取り', '横線を上下に、点 A・B を左右に動かすと、その値がここに出ます。', () => { S.seen.coachK4 = true; save(); });
   } else if (n === 1 && !S.seen.rec1) {
     popup('1 回目の測定', 'もう一度測定しても、このデータは消えません。', () => { S.seen.rec1 = true; save(); });
   } else if (n === 2 && !S.seen.coachTrials) {
@@ -566,14 +573,14 @@ function updateTool() {
   const tr0 = trial();
   $('recTitle').textContent = waiting() ? '取り消す' : recording ? '停止' : '測定開始';
   $('recStatus').textContent = '';
-  const ready = vOnly() ? !recording && (S.trials[printNo] || []).length > 0 : !recording && tr && tr.sel && tr.decided !== false;
+  const ready = vOnly() ? !recording && (S.trials[printNo] || []).length > 0 : !recording && !kyotsu() && tr && tr.sel && tr.decided !== false;
   $('btnSave').disabled = !ready;
   $('btnBack').disabled = !!recording;
 }
 const f2z = v => (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);   // −0.00 と出さない
-const trial = () => (S.trials[printNo] || [])[cur];
+const trial = () => (S.trials[tk()] || [])[cur];
 function renderTrials() {
-  const list = S.trials[printNo] || [];
+  const list = S.trials[tk()] || [];
   $('trialBox').style.display = list.length ? '' : 'none'; $('trialSep').style.display = list.length ? '' : 'none'; // 記録がないときは出さない
   // ブラウザのタブのような札。選んでいる回の札にだけ「×」（iPad の Safari と同じ。幅を取りすぎない）
   $('trials').innerHTML = list.map((t, i) => {
@@ -588,7 +595,7 @@ function renderTrials() {
 const noOf = (t, i) => t.no || i + 1;
 // 削除（確認のダイアログあり。元に戻せない）
 function deleteTrial(i) {
-  const list = S.trials[printNo] || [], t = list[i]; if (!t) return;
+  const list = S.trials[tk()] || [], t = list[i]; if (!t) return;
   popup('測定の削除', `${noOf(t, i)} 回目の測定を削除します。\n削除したデータは元に戻せません。`, () => {
     list.splice(i, 1); cur = list.length - 1; save(); renderTrials(); updateTool(); redraw();
   }, { ok: '削除する', alt: ['キャンセル', () => {}], danger: true });
@@ -743,7 +750,7 @@ function fitCanvas(cv) {
   const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
   return { g, w: r.width, h: r.height };
 }
-let mapFX = null, mapVT = null;
+let mapFX = null, mapVT = null, mapK1 = null, mapK2 = null;   // K1・K2：No.4 の共通実験の F–x・v–t
 function vChoice(tr) { // 表示する v：選んだ点があればそれ、なければ範囲の時間内の最大
   if (!tr || !tr.T.length) return null;
   if (tr.pick != null) return { i: tr.pick, how: 'pick' };
@@ -795,6 +802,7 @@ function redraw() {
   if (document.body.dataset.v !== 'meas') return;
   if (printNo === 5) return window.H5 && H5.refresh(); // No.5：温度の画面（接続の表示・読み取りも直す）
   if (vOnly()) return redraw2(); // No.2・No.3：v–t だけの画面
+  if (kyotsu()) return redrawK4(); // No.4 の共通実験（kyotsu4.js）
   const tr = trial() || { T: [], X: [], F: [], V: [], sel: null, pick: null };
   showLoad('inLoad'); showHh('inHh');
   if (printNo === 4 && document.activeElement !== $('inS')) { $('inS').value = trial() && trial().s != null ? trial().s : ''; $('inS').disabled = !trial() || !!recording; }
@@ -843,15 +851,15 @@ function waitNote(a) {
 /* ---------------- 指 2 本で拡大・縮小 ----------------
  * 横に広げると横だけ、縦に広げると縦だけ拡大する。2 本のまま動かすと、見える所がずれる。「元の大きさ」で戻る。
  * 見え方だけを変える（測定値・範囲・保存する画像は変わらない）。回やプリントを切り替えると元に戻る。 */
-const view = { fx: null, vt: null, v2: null };
+const view = { fx: null, vt: null, v2: null, k1: null, k2: null };
 const nice = r => { const p = 10 ** Math.floor(Math.log10(r / 6)), m = r / 6 / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; };
 function zoomed(key, ax) {
   const z = view[key]; if (!z) return ax;
   return { ...ax, x0: z.x0, x1: z.x1, y0: z.y0, y1: z.y1, dx: nice(z.x1 - z.x0), dy: nice(z.y1 - z.y0) };
 }
-function resetZoom(key) { for (const k of key ? [key] : ['fx', 'vt', 'v2']) { view[k] = null; const b = $('zoom_' + k); if (b) b.hidden = true; } }
+function resetZoom(key) { for (const k of key ? [key] : ['fx', 'vt', 'v2', 'k1', 'k2']) { view[k] = null; const b = $('zoom_' + k); if (b) b.hidden = true; } }
 let cancelDrag = null;   // F–x の範囲のバーを動かしている途中で 2 本目の指が触れたとき、バーを元に戻す
-[['cvFX', 'fx', () => mapFX], ['cvVT', 'vt', () => mapVT], ['cvV2', 'v2', () => map2]].forEach(([id, key, map]) => {
+[['cvFX', 'fx', () => mapFX], ['cvVT', 'vt', () => mapVT], ['cvV2', 'v2', () => map2], ['cvK1', 'k1', () => mapK1], ['cvK2', 'k2', () => mapK2]].filter(([id]) => $(id)).forEach(([id, key, map]) => {
   const cv = $(id), pts = new Map(); let st = null, busy = false;
   const btn = document.createElement('button'); btn.className = 'btn zoomback'; btn.id = 'zoom_' + key; btn.textContent = '元の大きさ'; btn.hidden = true;
   btn.onclick = () => { resetZoom(key); redraw(); }; cv.parentElement.appendChild(btn);
@@ -1259,10 +1267,10 @@ $('btnSet').onclick = () => { $('optMoveStart').checked = S.opt.moveStart; $('ov
 $('optMoveStart').onchange = e => { S.opt.moveStart = e.target.checked; save(); redraw(); };
 $('setOk').onclick = () => $('ovSet').classList.remove('show');
 $('btnDelAll').onclick = () => {
-  const n = (S.trials[printNo] || []).length; $('ovSet').classList.remove('show');
+  const n = (S.trials[tk()] || []).length; $('ovSet').classList.remove('show');
   if (!n) return toast('この画面に測定データはありません。');
   popup('測定データの削除', `この画面の測定データ（${n} 回分）をすべて削除します。\n削除したデータは元に戻せません。`, () => {
-    S.trials[printNo] = []; cur = -1; save(); renderTrials(); updateTool(); redraw();
+    S.trials[tk()] = []; cur = -1; save(); renderTrials(); updateTool(); redraw();
   }, { ok: 'すべて削除する', alt: ['キャンセル', () => {}], danger: true });
 };
 /* No.2：v–t を押すと、その時刻にいちばん近い点の速さを読む（「最大に戻す」で戻る） */

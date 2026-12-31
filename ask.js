@@ -24,7 +24,7 @@ const askBeforeSave = (() => {
       const p3 = printNo === 3, ld = p3 ? 'inLoad3' : 'inLoad';
       if ($(ld) && blank(t.load)) out.push({ at: row(ld), src: $(ld), unit: 'g', mode: 'numeric', title: '載せたおもりの質量が未入力です', body: 'カートの質量は含めません。載せていないときは 0 と入力してください。' });
       len(p3 ? 'inHh3' : 'inHh', t.hh, 'おもりの高さ h');
-      if (printNo === 4) len('inS', t.s, '止まるまでの距離 L', blank(t.s) ? { optional: true, body: '放した位置から止まった位置までの距離です。単位は m です（50 cm なら 0.50）。\n摩擦力を求める 1 回目の測定では、入力しなくてかまいません。' } : {});
+      if (printNo === 4) len('inS', t.s, '止まるまでの距離 L', blank(t.s) ? { body: '放した位置から止まった位置までの距離です。単位は m です（50 cm なら 0.50）。' } : {});
     }
     for (const r of pickedRuns()) out.push({ at: vOnly() ? $('r2v').closest('.hrow') : $('rv').parentElement, run: r.i, title: '最大ではない速さが選ばれています',
       body: `${r.no} 回目：選ばれている速さ ${r.t.V[r.t.pick].toFixed(2)} m/s、最大の速さ ${r.max.toFixed(2)} m/s`, ok: '最大に戻す', act: () => { r.t.pick = null; save(); redraw(); } });
