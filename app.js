@@ -22,7 +22,10 @@ const COLORS = { F: '#c2410c', v: '#1e5bc6', x: '#2e7d4f', T: '#7a3fb0' };
 /* ---------------- 保存 ---------------- */
 // 先生用（?teacher）は、生徒用と別の所に保存する（同じ端末で生徒用を開いても、先生の記録や「教員 999」が出ない）
 const TEACH = (q => q.has('teacher') || q.get('mode') === 'teacher')(new URLSearchParams(location.search));
-const KEY = 'energy-lab.v1' + (TEACH ? '.teacher' : '');
+// 確認用のサイト（smartcart-web-test/no4/）は本番と同じ住所なので、記録が混ざらないように分け、上に帯を出す
+const TESTSITE = location.pathname.includes('/smartcart-web-test/');
+const KEY = 'energy-lab.v1' + (TEACH ? '.teacher' : '') + (TESTSITE ? '.test' : '');
+if (TESTSITE) { const b = document.createElement('div'); b.id = 'testBar'; b.textContent = '確認用のページ（授業では使いません）'; document.getElementById('banner').after(b); }
 const S = Object.assign({ cls: '', no: '', grp: '', cart: '', trials: {}, seen: {} }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 S.seen = S.seen || {}; // 一度見た案内（プリントをまたいで覚える）。「次から表示しない」にした確認も skip.〇〇 で覚える
 if (TEACH && !S.cls && !S.no) { S.cls = '教員'; S.no = '999'; } // 先生用は、入れなくても画像を保存できるように
