@@ -114,6 +114,8 @@
       </div>
     </div>
   </main>
+  <!-- No.4：共通実験（班で 1 回、F と加速度を読む）と、自分の回（ほかの回と同じ画面）を切り替える -->
+  <div class="tabs4" id="tabs4" role="tablist"><button role="tab" data-t="k">共通実験</button><button role="tab" data-t="o">自分の回</button></div>
   <main class="meas">
     <div class="card">
       <h5><span class="key" style="background:var(--F)"></span>F–x</h5>
@@ -135,8 +137,7 @@
       </div>
     </div>
   </main>
-  <!-- No.4：共通実験（F と f を求める材料を読む。kyotsu4.js）と、自分の回（上の画面）を切り替える -->
-  <div class="tabs4" id="tabs4" role="tablist"><button role="tab" data-t="k">共通実験</button><button role="tab" data-t="o">自分の回</button></div>
+  <!-- No.4 の共通実験（kyotsu4.js） -->
   <main class="meas4k" id="m4k">
     <div class="card">
       <h5><span class="key" style="background:var(--F)"></span>F–x</h5>
@@ -146,7 +147,7 @@
     <div class="card">
       <h5><span class="key" style="background:var(--v)"></span>v–t</h5>
       <canvas id="cvK2" class="plot"></canvas>
-      <div class="kread" id="k4read"><span><small>点 A</small><b class="valV" id="k4At">—</b>s<b class="valV" id="k4Av">—</b>m/s</span><span><small>点 B</small><b class="valV" id="k4Bt">—</b>s<b class="valV" id="k4Bv">—</b>m/s</span></div>
+      <div class="kread" id="k4read"><span><small>選んだ区間の傾き</small><b class="valV" id="k4a">—</b>m/s²　＝ 平均の加速度</span></div>
     </div>
   </main>
   <div class="tool">

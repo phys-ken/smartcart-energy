@@ -495,7 +495,7 @@ function stopRec() {
     const i = cur; popup('データが抜けています', `カートからのデータが、測定の途中で${t.gap ? `約 ${t.gap.toFixed(1)} 秒` : ''}届きませんでした。\nこの回の速さや面積は正しくありません。もう一度測定してください。`,
       () => { S.trials[tk()].splice(i, 1); cur = S.trials[tk()].length - 1; save(); renderTrials(); updateTool(); redraw(); }, { ok: 'この回を削除する', alt: ['残しておく', () => {}] });
   } else if (kyotsu()) {
-    if (!S.seen.coachK4) coach($('k4read'), '値の読み取り', '横線を上下に、点 A・B を左右に動かすと、その値がここに出ます。', () => { S.seen.coachK4 = true; save(); });
+    if (!S.seen.coachK4) coach($('k4read'), '値の読み取り', 'F–x グラフは、横線を上下に動かすと、その高さが出ます。\nv–t グラフは、横にドラッグして区間を選ぶと、傾きが出ます。タップすると選び直せます。', () => { S.seen.coachK4 = true; save(); });
   } else if (n === 1 && !S.seen.rec1) {
     popup('1 回目の測定', 'もう一度測定しても、このデータは消えません。', () => { S.seen.rec1 = true; save(); });
   } else if (n === 2 && !S.seen.coachTrials) {
